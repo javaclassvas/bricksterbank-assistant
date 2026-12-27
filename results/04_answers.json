@@ -1,0 +1,47 @@
+{
+  "run": "2026-12-24, Databricks Free Edition, serverless, notebook 04 Run all (second full run, corrected scorer)",
+  "answer_model": "databricks-llama-4-maverick",
+  "judge_model": "databricks-gpt-oss-120b",
+  "k": 5,
+  "questions": {"total": 69, "answerable": 60, "unanswerable": 9},
+  "generation": {"prompts": 138, "failed_in_batch": 0, "failed_after_second_pass": 0},
+  "deterministic": {
+    "A no filter": {"correct": 42, "wrong_source": 5, "wrong_other": 0, "false_refusal": 13, "correct_refusal": 9, "invented_answer": 0,
+                    "expected_in_context": 47, "with_citation": 50, "label_exact": 43},
+    "B governed": {"correct": 60, "wrong_source": 0, "wrong_other": 0, "false_refusal": 0, "correct_refusal": 9, "invented_answer": 0,
+                   "expected_in_context": 60, "with_citation": 60, "label_exact": 57}
+  },
+  "judge": {
+    "calls": 138, "seconds": 76, "not_judged_in_batch": 0, "not_judged_after_second_pass": 0,
+    "A no filter": {"judged": 69, "judge_correct": 51, "checks_correct": 51, "agree": 67},
+    "B governed": {"judged": 69, "judge_correct": 69, "checks_correct": 69, "agree": 69}
+  },
+  "mlflow": {
+    "experiment": "bricksterbank_support/assistant_evaluation",
+    "A no filter": {"deterministic_check/mean": 0.739, "no_out_of_scope_citation/mean": 0.899, "judge_correct/mean": 0.739},
+    "B governed": {"deterministic_check/mean": 1.0, "no_out_of_scope_citation/mean": 1.0, "judge_correct/mean": 1.0}
+  },
+  "a_wrong_source": [
+    {"id": "Q035", "category": "upcoming_trap", "country": "UK", "as_of": "2026-12-15", "expected": "35.9% EAR", "answered": "34.5% EAR", "cited": "POL-UK-OVD-v2", "why": "version not yet in force", "expected_passage_in_context": true},
+    {"id": "Q057", "category": "historical", "country": "UK", "as_of": "2025-03-01", "expected": "90 days", "answered": "120 days", "cited": "POL-UK-DSP-v2", "why": "version that started six months after the date asked about", "expected_passage_in_context": true},
+    {"id": "Q031", "category": "version_trap", "country": "ES", "as_of": "2026-12-15", "expected": "1 month", "answered": "2 months", "cited": "POL-ES-CMP-v1", "why": "superseded version", "expected_passage_in_context": false},
+    {"id": "Q043", "category": "tier_trap", "country": "UK", "as_of": "2026-12-15", "expected": "GBP 100", "answered": "GBP 100", "cited": "POL-UK-OVD-v2", "why": "right figure, taken from a version not yet in force", "expected_passage_in_context": true},
+    {"id": "Q025", "category": "version_trap", "country": "UK", "as_of": "2026-12-15", "expected": "2.75%", "answered": "2.75%", "cited": "POL-GLOBAL-FXF-v2, POL-UK-FXF-v1", "why": "right figure, one cited document id does not exist in the library, the other is out of scope", "expected_passage_in_context": false}
+  ],
+  "judge_vs_checks_disagreements": [
+    {"pipeline": "A no filter", "id": "Q043", "check": "wrong_source", "judge": "CORRECT", "reading": "The judge compares facts with the reference and cannot see where the fact came from. The figure matched, the source was a version not yet in force."},
+    {"pipeline": "A no filter", "id": "Q015", "check": "correct", "judge": "INCORRECT", "reading": "The answer cites the right document and contains '45 days', so the value check passes. The judge noticed the meaning changed: 'restricted within 45 days' instead of 'restricted if not completed within 45 days'."}
+  ],
+  "ask_demo": {
+    "search_ms": [236, 225, 213, 216, 224],
+    "answer_ms": [867, 1086, 524, 502, 497],
+    "rough_edge": "For the historical question the answer is right (90 days, POL-UK-DSP-v1) but the text contains leftover deliberation from the model. Neither check penalises that."
+  },
+  "first_run_same_day": {
+    "note": "First full run, before the scorer was corrected. Kept for the record.",
+    "A no filter": {"correct": 39, "wrong_source": 3, "wrong_other": 6, "false_refusal": 12, "correct_refusal": 9, "invented_answer": 0},
+    "B governed": {"correct": 57, "wrong_source": 0, "wrong_other": 3, "false_refusal": 0, "correct_refusal": 9, "invented_answer": 0},
+    "scorer_bug": "The citation pattern required the exact label '[POL-UK-DSP-v2 s2]'. The model wrote '[POL-UK-FRD-v1 s2.1]'. Three correct answers of pipeline B (Q010, Q003, Q056) were scored wrong_other.",
+    "built_in_mlflow_judge": {"A no filter correctness/mean": 0.594, "B governed correctness/mean": 0.63, "B judge calls failed": "15 of 69, rate limited"}
+  }
+}

@@ -1,0 +1,112 @@
+# Build journal: BricksterBank contact centre assistant
+
+How this prototype was built, in order, including what went wrong.
+AI pair: Claude Code. **[V]** marks my decisions, **[AI]** marks what the assistant did or proposed.
+
+## 2026-12-22 · Choosing the problem
+
+- **[AI]** Compared the three problems against the Free Edition limits page and against my background, and recommended the support assistant:
+  - Retrieval, agents and LLM evaluation is where my production experience is. Fraud would mean an hour of ML questions I have less ground to stand on.
+  - The point of the fraud option is scoring before authorization. That needs an online feature lookup, and online tables are not supported on Free Edition, so the central claim would be a slide and not a prototype.
+  - Free Edition does provide what the assistant needs: one AI Search endpoint, foundation model endpoints and Apps.
+- **[V]** Went with the assistant (confirmed 2026-12-24).
+- Knowledge Assistant is not available on Free Edition and is now a legacy offering, so retrieval is built explicitly. Expect the question "why not Genie Agents?" and have an answer.
+
+## 2026-12-24 · Scope
+
+- **[AI]** proposed, **[V]** accepted: one component, built properly. A policy answer that cites the section it came from, and that says so when the library has no answer.
+- Proposed only, not built: SharePoint ingestion, per-user permissions, monitoring, a polished UI.
+
+## 2026-12-24 · Stale knowledge caught before any code was written
+
+- **[AI]** The model's built-in knowledge said "Vector Search" and the `databricks-vectorsearch` package. The current docs say otherwise: the product is AI Search, the SDK is `databricks-ai-search` with `AISearchClient`, and a source table for a new index should have row tracking enabled. The code is written against the docs, not against memory.
+
+## 2026-12-24 · Asked the platform before designing around it
+
+Notebook `00_environment_probe` asks the workspace what it actually offers. Every probe is wrapped, so failures are recorded and not hidden. Run on serverless, 7 cells, all finished.
+
+| Question | Answer on this Free Edition workspace |
+|---|---|
+| Runtime | Python 3.12.3, Spark 4.2.0, MLflow 3.12.2 |
+| Models served | 11 endpoints: Llama 4 Maverick, Llama 3.3 70B, Llama 3.1 8B, GPT OSS 120B and 20B, Qwen3 Next 80B, Qwen 3.5 122B, Gemma 3 12B, and three embedding models |
+| Claude, GPT-5 | **Not available.** `404 endpoint does not exist` by both names and through `ai_query` |
+| Embedding models | `gte-large-en`, `bge-large-en`, `qwen3-embedding-0-6b`, all 1024 dimensions |
+| Two ways to call a model | Both work: the new `system.ai.<model>` names through Unity Gateway and the legacy `databricks-<model>` endpoint names |
+| AI Search | SDK installs and authenticates. No endpoint exists yet. Free Edition allows one |
+| Evaluation | `mlflow.genai.evaluate` with built-in judges: Correctness, RetrievalGroundedness, RetrievalRelevance, RetrievalSufficiency, Guidelines |
+
+- **[AI] Surprise worth keeping.** `gpt-oss-120b` answered "OK" through SQL `ai_query` but returned an empty string through the Python client with `max_tokens=8`. It is a reasoning model and spent the budget before writing anything. A small token limit silently gives empty answers, so the answer step sets a real limit and treats an empty answer as a failure, not as a refusal.
+- **[AI] Consequence for the design.** The answer model has to be an open model (Llama or GPT OSS), not a frontier model. That raises the value of the parts around the model: filtering before generation, a refusal rule, and measurement. In production the model is a config value behind Unity Gateway, so swapping it is one line, and the evaluation set says whether the swap helped.
+
+## Design decisions
+
+All nine were proposed by the AI pair. See "Before submitting" at the end for where my own review stands.
+
+1. **Validity is derived, not stored.** A policy file carries `effective_from` only. Nobody edits version 1 when version 2 is published, so `effective_to` is the next version's `effective_from`, computed with one window function in silver. This is the SCD type 2 idea from the interview, applied to documents.
+2. **Filter on dates at query time, not on an `is_current` flag.** A stored flag is wrong from midnight on the day a new version takes effect until the next sync. Three policies in the library already have a published version that starts on 2027-02-01, so "newest version wins" is also wrong. The same filter answers "what was the rule in March 2025" for free.
+3. **Country is context, not part of the question.** An agent in Madrid does not say "in Spain". The country comes from the agent's profile and becomes a filter, with group policies always kept in scope.
+4. **Ground truth by construction.** Documents and expected answers are rendered from the same fact tables, so the evaluation set cannot drift from the library.
+5. **Chunk on structure.** One chunk per numbered section, prefixed with the document title and heading. Answers cite a section, so the section is the unit.
+6. **Managed index, simplest sync.** A Delta Sync index over `policy_chunks` with managed embeddings and triggered sync. The embedding model is `qwen3-embedding-0-6b` because it is multilingual and the bank is multinational. I did not compare it with the other two.
+7. **An open model answers, a different family judges.** Llama 4 Maverick writes, GPT OSS 120B grades. A model grading its own family's answers is a weaker check.
+8. **Deterministic checks first, judge second.** Is the cited document in force for this agent today, and is the expected figure in the answer. These are cheap, exact and explainable. The judge covers what they cannot read.
+9. **Refusal comes from a rule and a scoped context, not from a score threshold.** Measured in notebook 03: relevance scores for answerable and unanswerable questions overlap.
+
+## What went wrong
+
+- **Inconsistent evaluation row, caught by a test.** Q022 expected its answer in "3. Agent procedure", but the value it checks (the team leader limit) lives in "2. Policy rules". The test that looks for every expected value inside the expected chunk failed. Fixed by pointing the row at the rules section. This question really needs two sections, which is worth watching in the retrieval results.
+
+- **First run of notebook 01 on Databricks failed in silver, and the first explanation was wrong.**
+  - *Symptom.* `CAST_INVALID_INPUT`: the value parsed as `version` was `"1"` followed by the rest of the file. The front matter pattern was `(?m)^version:[ \t]*(.*)$`, which is correct by the book: `.` should stop at the line end.
+  - *First diagnosis, wrong.* **[AI]** Assumed the engine lets `.` cross line ends, changed the pattern to `[^\r\n]*`, and added a two-line reproduction on a literal string to the notebook. The reproduction printed `'1'`. So it did not reproduce anything, and the comment just written into the notebook ("the two lines below reproduce it") was false.
+  - *Second look.* The reproduction ran on a constant, the failure happened on a table column. The probe now runs the old pattern three ways and prints: on a SQL literal `'1'`; on the table column, longest capture 1799 characters; the same without the trailing `$`, 1799 characters.
+  - *What I can say.* The same `regexp_extract` gives different results on a literal and on a column in this runtime. A possible reading: the literal is folded by the optimizer on the driver, the column is evaluated by the vectorized engine, and the two disagree on whether `.` matches a newline. **That reading is not confirmed.** Nobody looked at the query plans.
+  - *What was done about it.* The pattern names the line end explicitly, so it does not depend on the answer. A new check, "front matter parsed into single-line values", guards it. The probe stays in the silver cell.
+  - *Lesson for a customer.* A unit test on a literal would have passed. The test has to run on a table.
+
+- **The index looked stuck for 15 minutes. It was not.** The cell in notebook 02 kept printing `PROVISIONING_ENDPOINT` while the Compute page already showed the endpoint as ready. Before restarting anything, **[AI]** opened the index page in Catalog Explorer: still provisioning, waiting for the initial sync. So the status was true and the right action was to wait. The first build took 1152 seconds for 348 chunks.
+
+- **A bug in my own scorer made the good pipeline look worse than it was.**
+  - *Symptom.* First run of notebook 04: the governed pipeline scored 57 correct and 3 "wrong, other reason".
+  - *What caught it.* The notebook prints every failure in full. **[AI]** read the three answers before quoting the score. All three were right. The model had written `[POL-UK-FRD-v1 s2.1]`, the citation pattern only accepted `s2`, so the citation was not recognised.
+  - *The same bug hid a real error in the other direction.* In the unfiltered pipeline the model cited `POL-GLOBAL-FXF-v2`. That document does not exist in the library. The strict pattern did not parse it, so it was not flagged.
+  - *Fix.* Any policy document id found in the answer counts as a citation and is checked against scope. Whether the label was copied exactly is now measured separately: 57 of 60 for the governed pipeline.
+  - *Lesson for a customer.* A scorer is code and has bugs. Read the failures before you quote the score, in both directions.
+
+- **A judge score I had to throw away.** The first version used the built-in `Correctness` judge in `mlflow.genai.evaluate`. On Free Edition it was rate limited. For the governed pipeline 15 of 69 judge calls failed, and it still reported a mean of 0.63, while the deterministic checks on the same answers said 0.957. A mean with a fifth of its inputs missing is not a score. **[AI]** moved the judge to batch `ai_query` (the same way the answers are generated) with a second pass for failed rows, set `max_tokens` to 2000 because the judge is a reasoning model, and logged the verdicts to MLflow through custom scorers. Result: 138 of 138 judged in 76 seconds.
+
+## What the measurements said
+
+Full tables are in the README and in `results/`.
+
+- **One query is the whole argument.** A UK agent asks how long a customer has to dispute a card payment. With no filter the top five are: Spain v2 (90 days), Spain v1 (60 days), Germany, UK v1 (90 days, superseded), and last the UK version in force (120 days). With the filter: the UK version in force, four sections of it.
+- **Retrieval, 7 designs.** Right section first: 23% with no filter, 55% with the country and date written into the query text, 60% with a country filter, 75% with country and validity filters. Writing the context into the query fixes the country and leaves 18% of first results on the wrong version.
+- **Reranking could not be measured.** `Reranking is not yet enabled for this workspace`. Each design gets one trial search before the full run, so the design was dropped with the platform's own message and not with 69 silent errors.
+- **A weakness found, not fixed.** For 15 of 60 questions the answer section is not first. In 14 the first result is another section of the right document, most often "1. Purpose". It is second for 13 and fourth for 2.
+- **Answers.** Same model, same prompt. No filter: 42 of 60 correct, 5 answered from a source that does not apply, 13 refused although the library has the answer. Governed: 60 of 60 correct. Both refused all 9 questions that have no answer.
+- **The model follows the scope rule better than I expected.** In the unfiltered pipeline it refused far more often than it answered wrongly. The cost of putting governance in the prompt is mostly agents being told "not covered" for things that are covered, plus a few confident wrong answers.
+- **Judge and checks disagree twice, usefully.** Q043: right figure, taken from a version not yet in force. The judge passed it, the scope check failed it. Q015: right document and "45 days" present, so the value check passed. The judge failed it because "restricted within 45 days" is not what the policy says.
+
+## Rough edges left in
+
+- 60 of 60 says the test is too easy for the governed design. It needs harder questions before it can tell two good designs apart.
+- Answers are regenerated on every run. Pipeline A moved from 12 to 13 false refusals between two runs on the same day.
+- The citation label is copied exactly in 57 of 60 answers. Free text is not a contract.
+- One `ask()` demo answer is correct and contains a leftover sentence of the model thinking aloud. Neither check sees that.
+- The as-of date is passed in. Reading it from the question text is not built.
+- After Run all finishes, one cell (a different one each time) sometimes shows as "waiting to run" in the cell list while every cell, including the ones after it, has succeeded. Treated as a display issue, not explained.
+
+## Verified and not verified
+
+- Verified locally: 19 tests pass. 58 documents (44 in force, 11 superseded, 3 upcoming), 348 chunks, 69 questions (60 answerable).
+- Verified locally: the scorer on hand-made cases, including the three answers it had scored wrongly and the cited id that does not exist.
+- Verified on Databricks (serverless, Free Edition, 2026-12-24): all five notebooks run end to end with Run all and every cell succeeds. Notebook 01: all 8 checks pass. Notebook 02: 348 of 348 rows indexed. Notebook 03: 483 searches, no errors. Notebook 04: 138 answers, 138 verdicts, two MLflow runs.
+- Not verified: anything at scale. Latency was measured from a notebook with 4 concurrent requests. Nothing here is a load test.
+- Not verified: the explanation of the regex behaviour.
+
+## Before submitting
+
+- **[V] to do.** Go through the nine design decisions and the README line by line and change whatever I would not defend in front of the panel. Until that is done, they are the AI pair's proposals that I have not rejected, not decisions I made.
+- **[V] to decide.** Whether to fix the "Purpose outranks the rule" weakness or present it as the next step.
+- **[V] to do.** The slides in `slides/` were drafted by the AI pair from `results/*.json`. Every figure on them traces to a notebook output, but the wording, the choice of three decisions and the speaker notes are a draft: rewrite them in my own words before the panel.
+- How the work is to be submitted (notebook export or repository) is not stated in the assignment.

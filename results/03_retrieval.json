@@ -1,0 +1,205 @@
+{
+ "run": "2026-12-24, Databricks Free Edition, serverless, 483 searches in 7 designs, 4 concurrent (second run of the day; quality metrics identical to the first run, latencies are from this run)",
+ "metrics": [
+  {
+   "variant": "1 vector, no filter",
+   "answerable_n": 60,
+   "hit_at_1": 0.267,
+   "hit_at_3": 0.65,
+   "hit_at_5": 0.8,
+   "mrr": 0.463,
+   "top1_wrong_version": 0.083,
+   "top1_wrong_country": 0.533,
+   "in_scope_share": 0.278,
+   "p50_ms": 162,
+   "p95_ms": 279
+  },
+  {
+   "variant": "2 hybrid, no filter",
+   "answerable_n": 60,
+   "hit_at_1": 0.233,
+   "hit_at_3": 0.6,
+   "hit_at_5": 0.783,
+   "mrr": 0.439,
+   "top1_wrong_version": 0.1,
+   "top1_wrong_country": 0.583,
+   "in_scope_share": 0.272,
+   "p50_ms": 191,
+   "p95_ms": 289
+  },
+  {
+   "variant": "3 hybrid, context written into the query",
+   "answerable_n": 60,
+   "hit_at_1": 0.55,
+   "hit_at_3": 0.883,
+   "hit_at_5": 0.95,
+   "mrr": 0.715,
+   "top1_wrong_version": 0.183,
+   "top1_wrong_country": 0.05,
+   "in_scope_share": 0.458,
+   "p50_ms": 178,
+   "p95_ms": 249
+  },
+  {
+   "variant": "4 hybrid, country filter",
+   "answerable_n": 60,
+   "hit_at_1": 0.6,
+   "hit_at_3": 0.933,
+   "hit_at_5": 0.983,
+   "mrr": 0.773,
+   "top1_wrong_version": 0.183,
+   "top1_wrong_country": 0.0,
+   "in_scope_share": 0.771,
+   "p50_ms": 197,
+   "p95_ms": 277
+  },
+  {
+   "variant": "5 hybrid, country + validity filter",
+   "answerable_n": 60,
+   "hit_at_1": 0.75,
+   "hit_at_3": 0.967,
+   "hit_at_5": 1.0,
+   "mrr": 0.867,
+   "top1_wrong_version": 0.0,
+   "top1_wrong_country": 0.0,
+   "in_scope_share": 1.0,
+   "p50_ms": 195,
+   "p95_ms": 266
+  },
+  {
+   "variant": "6 vector, country + validity filter",
+   "answerable_n": 60,
+   "hit_at_1": 0.75,
+   "hit_at_3": 0.917,
+   "hit_at_5": 0.967,
+   "mrr": 0.845,
+   "top1_wrong_version": 0.0,
+   "top1_wrong_country": 0.0,
+   "in_scope_share": 1.0,
+   "p50_ms": 161,
+   "p95_ms": 286
+  },
+  {
+   "variant": "7 full text, country + validity filter",
+   "answerable_n": 60,
+   "hit_at_1": 0.583,
+   "hit_at_3": 0.967,
+   "hit_at_5": 0.983,
+   "mrr": 0.757,
+   "top1_wrong_version": 0.0,
+   "top1_wrong_country": 0.0,
+   "in_scope_share": 1.0,
+   "p50_ms": 81,
+   "p95_ms": 154
+  }
+ ],
+ "best": "5 hybrid, country + validity filter",
+ "skipped": {
+  "8 hybrid, both filters, reranked": "BadRequest: [INVALID_PARAMETER_VALUE] Reranking is not yet enabled for this workspace."
+ },
+ "errors": [],
+ "misses_of_best": [
+  [
+   "Q002",
+   "direct",
+   2,
+   "s5"
+  ],
+  [
+   "Q003",
+   "direct",
+   2,
+   "s1"
+  ],
+  [
+   "Q004",
+   "direct",
+   2,
+   "s1"
+  ],
+  [
+   "Q005",
+   "direct",
+   2,
+   "s5"
+  ],
+  [
+   "Q010",
+   "direct",
+   4,
+   "other policy"
+  ],
+  [
+   "Q012",
+   "direct",
+   2,
+   "s4"
+  ],
+  [
+   "Q018",
+   "direct",
+   2,
+   "s3"
+  ],
+  [
+   "Q020",
+   "direct",
+   2,
+   "s1"
+  ],
+  [
+   "Q022",
+   "direct",
+   2,
+   "s5"
+  ],
+  [
+   "Q025",
+   "version_trap",
+   2,
+   "s1"
+  ],
+  [
+   "Q026",
+   "version_trap",
+   2,
+   "s1"
+  ],
+  [
+   "Q030",
+   "version_trap",
+   2,
+   "s1"
+  ],
+  [
+   "Q037",
+   "tier_trap",
+   2,
+   "s1"
+  ],
+  [
+   "Q050",
+   "exact_code",
+   4,
+   "s3"
+  ],
+  [
+   "Q056",
+   "global_doc",
+   2,
+   "s1"
+  ]
+ ],
+ "top1_score": {
+  "answerable": {
+   "mean": 0.9934,
+   "min": 0.9541,
+   "max": 1.0
+  },
+  "unanswerable": {
+   "mean": 0.9556,
+   "min": 0.8961,
+   "max": 1.0
+  }
+ }
+}

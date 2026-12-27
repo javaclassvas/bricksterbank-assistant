@@ -1,0 +1,5 @@
+{"run": "2026-12-24, Databricks Free Edition, serverless", "source_rows": 348, "indexed_rows": 348, "index_state": "ONLINE_TRIGGERED_UPDATE",
+ "first_sync_seconds": 1152,
+ "question": "How many days does a customer have to dispute a card transaction?",
+ "unfiltered": [["POL-ES-DSP-v2", "ES", "2. Policy rules", "90"], ["POL-ES-DSP-v1", "ES", "2. Policy rules", "60"], ["POL-DE-DSP-v1", "DE", "1. Purpose", "-"], ["POL-UK-DSP-v1", "UK", "2. Policy rules", "90"], ["POL-UK-DSP-v2", "UK", "2. Policy rules", "120"]],
+ "filtered_uk_today": [["POL-UK-DSP-v2", "UK"], ["POL-UK-DSP-v2", "UK"], ["POL-UK-DSP-v2", "UK"], ["POL-UK-DSP-v2", "UK"], ["POL-UK-FRD-v1", "UK"]]}
