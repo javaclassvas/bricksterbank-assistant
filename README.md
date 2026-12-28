@@ -26,7 +26,7 @@ Tables, all in `workspace.bricksterbank_support`: `bronze_policy_files`, `silver
 
 - **Ingestion from SharePoint.** In production: the Lakeflow Connect SharePoint connector into the same volume and bronze table. The connector does not keep version history, which is one more reason validity is derived in silver and not trusted from the source.
 - **The agent's screen.** `ask(question, country)` is the whole assistant. A Databricks App on top of it is a thin layer and is not where the risk is.
-- **Permissions.** Row filters on `policy_chunks` by country and business line, so that the index can only return what the agent is allowed to read.
+- **Permissions.** AI Search does not enforce row filters or column masks from the source table, so access control is the same filter mechanism applied on the server side: a served endpoint takes the agent's country and business line from their identity, not from the request, and agents get no direct access to the index.
 - **Monitoring.** Inference tables on the serving endpoint, the same scorers running on a sample of production traffic, an alert on the refusal rate and on citations outside scope.
 - **Extracting the date from the question.** "A customer disputes a payment from March 2025" should set the as-of date. Here the date is passed in as context.
 

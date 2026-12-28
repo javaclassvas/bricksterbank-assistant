@@ -75,6 +75,9 @@ All nine were proposed by the AI pair. See "Before submitting" at the end for wh
 
 - **A judge score I had to throw away.** The first version used the built-in `Correctness` judge in `mlflow.genai.evaluate`. On Free Edition it was rate limited. For the governed pipeline 15 of 69 judge calls failed, and it still reported a mean of 0.63, while the deterministic checks on the same answers said 0.957. A mean with a fifth of its inputs missing is not a score. **[AI]** moved the judge to batch `ai_query` (the same way the answers are generated) with a second pass for failed rows, set `max_tokens` to 2000 because the judge is a reasoning model, and logged the verdicts to MLflow through custom scorers. Result: 138 of 138 judged in 76 seconds.
 
+- **A production claim that was wrong, caught in review.** The README and slides 2 and 4 proposed Unity Catalog row filters on `policy_chunks` as the permission model. **[AI]** wrote that from general knowledge and did not check it. On 2026-12-28, while preparing answers for the panel, **[AI]** checked the docs: AI Search does not support row and column level permissions, and an index cannot be created from a table that has row filters or column masks. The documented route is application-level access control through the filter API. The proposal now reads: the serving endpoint sets the country and business line filter from the agent's identity, and agents get no direct access to the index. Corrected in the README and the slides.
+  - *Lesson for a customer.* The parts of a design that were not built are the parts nobody tested. They need a docs check before they go on a slide.
+
 ## What the measurements said
 
 Full tables are in the README and in `results/`.
@@ -109,4 +112,4 @@ Full tables are in the README and in `results/`.
 - **[V] to do.** Go through the nine design decisions and the README line by line and change whatever I would not defend in front of the panel. Until that is done, they are the AI pair's proposals that I have not rejected, not decisions I made.
 - **[V] to decide.** Whether to fix the "Purpose outranks the rule" weakness or present it as the next step.
 - **[V] to do.** The slides in `slides/` were drafted by the AI pair from `results/*.json`. Every figure on them traces to a notebook output, but the wording, the choice of three decisions and the speaker notes are a draft: rewrite them in my own words before the panel.
-- How the work is to be submitted (notebook export or repository) is not stated in the assignment.
+- How to submit was not stated in the assignment, so I asked. Answer on 2026-12-27: a repository link plus the notebook export.
