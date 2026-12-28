@@ -9,7 +9,7 @@
 # MAGIC | Generate | A synthetic policy library with the same problems as a real SharePoint library | Markdown files in a Unity Catalog volume |
 # MAGIC | Bronze | Files are read as they are | `bronze_policy_files` |
 # MAGIC | Silver | Metadata is parsed, and the validity interval of every version is derived | `silver_policy_docs` |
-# MAGIC | Chunks | Section-aware chunks that carry country and validity | `policy_chunks` (source of the search index) |
+# MAGIC | Chunks | Section-aware chunks that carry country and validity | `policy_chunks` (source of the search index), `policy_chunks_purpose` (a chunking experiment) |
 # MAGIC | Evaluate | Questions with ground truth that is correct by construction | `eval_questions` |
 # MAGIC
 # MAGIC **Why synthetic, and why these traps.** The assistant will be judged on the cases where naive retrieval gives a confident wrong answer, so the library is built to contain them:
@@ -1070,6 +1070,36 @@ display(spark.table(f"{FQ}.policy_chunks").where("doc_id = 'POL-UK-DSP-v2'").sel
 # COMMAND ----------
 
 # MAGIC %md
+# MAGIC ### A second chunk table: the Purpose sentence folded into every chunk
+# MAGIC
+# MAGIC Notebook 03 found one weakness in the chosen design: for 15 of 60 questions the answer section is not ranked first, and in 14 of them the section ranked above it is another section of the right document, most often "1. Purpose". The Purpose section repeats the topic words and holds no rule.
+# MAGIC
+# MAGIC The candidate fix is a chunking change, so it gets its own table and its own index and is measured against the original: the Purpose sentence becomes a line in the header of every other chunk, and the Purpose section is no longer a chunk of its own. No text is lost. `chunk_id` is unchanged, so the same evaluation set scores both.
+
+# COMMAND ----------
+
+# DBTITLE 1,Chunks with the Purpose sentence in the header
+spark.sql(f"""
+CREATE OR REPLACE TABLE {FQ}.policy_chunks_purpose AS
+WITH purpose AS (
+  SELECT doc_id, substring(text, instr(text, '\n\n') + 2) AS purpose
+  FROM {FQ}.policy_chunks WHERE section_no = 1
+)
+SELECT c.* EXCEPT (text),
+       concat(substring(c.text, 1, instr(c.text, '\n\n') - 1), '\nPurpose: ', p.purpose,
+              substring(c.text, instr(c.text, '\n\n'))) AS text
+FROM {FQ}.policy_chunks c JOIN purpose p USING (doc_id)
+WHERE c.section_no <> 1
+""")
+spark.sql(f"ALTER TABLE {FQ}.policy_chunks_purpose SET TBLPROPERTIES (delta.enableRowTracking = true)")
+spark.sql(f"COMMENT ON TABLE {FQ}.policy_chunks_purpose IS 'Chunking experiment: the Purpose sentence of each policy is folded into the header of every other chunk, and the Purpose section is not a chunk of its own. Same chunk_id as policy_chunks.'")
+
+print("chunks:", spark.table(f"{FQ}.policy_chunks_purpose").count())
+print(spark.table(f"{FQ}.policy_chunks_purpose").where("chunk_id = 'POL-UK-DSP-v2#s2p1'").first()["text"][:420])
+
+# COMMAND ----------
+
+# MAGIC %md
 # MAGIC ## 4. Evaluation set
 # MAGIC
 # MAGIC ### Evaluation set: ground truth that is correct by construction
@@ -1235,6 +1265,7 @@ display(spark.table(f"{FQ}.eval_questions").where("question_id IN ('Q023', 'Q034
 # DBTITLE 1,Validate the pipeline against the generator
 docs_t = spark.table(f"{FQ}.silver_policy_docs")
 chunks_t = spark.table(f"{FQ}.policy_chunks")
+purpose_t = spark.table(f"{FQ}.policy_chunks_purpose")
 eval_t = spark.table(f"{FQ}.eval_questions")
 
 as_of_date = f"DATE'{AS_OF}'"
@@ -1249,6 +1280,9 @@ bad_front_matter = docs_t.where(
     "OR version IS NULL OR effective_from IS NULL OR length(title) > 80"
 ).count()
 missing_expected_chunks = (eval_t.where("answerable").join(chunks_t, eval_t.expected_chunk_id == chunks_t.chunk_id, "left_anti").count())
+n_purpose = purpose_t.count()
+missing_in_purpose = (eval_t.where("answerable").join(purpose_t, eval_t.expected_chunk_id == purpose_t.chunk_id, "left_anti").count())
+purpose_not_folded = purpose_t.where("instr(text, 'Purpose: ') = 0").count()
 overlaps = spark.sql(f"""
     SELECT count(*) AS n FROM {FQ}.silver_policy_docs a JOIN {FQ}.silver_policy_docs b
       ON a.policy_id = b.policy_id AND a.version < b.version AND a.effective_to > b.effective_from
@@ -1263,6 +1297,8 @@ checks = [
     ("validity intervals of a policy never overlap", overlaps == 0, f"{overlaps} overlaps"),
     ("derived version in force matches the generator", in_force == expected_in_force, f"{len(in_force)} policies in force on {AS_OF}"),
     ("every answerable question points at an existing chunk", missing_expected_chunks == 0, f"{missing_expected_chunks} missing"),
+    ("purpose table: five chunks per document, each with the Purpose line", n_purpose == n_docs * 5 and purpose_not_folded == 0, f"{n_purpose} chunks, {purpose_not_folded} without the line"),
+    ("purpose table: every answerable question still has its chunk", missing_in_purpose == 0, f"{missing_in_purpose} missing"),
 ]
 display(spark.createDataFrame(checks, "check string, passed boolean, detail string"))
 

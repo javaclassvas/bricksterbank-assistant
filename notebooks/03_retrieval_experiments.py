@@ -2,7 +2,7 @@
 # MAGIC %md
 # MAGIC # 03 · Which retrieval design? Decided by measurement
 # MAGIC
-# MAGIC **BricksterBank contact centre assistant, step 3 of 4.** The assistant is only as good as the passages it is handed. This notebook runs every evaluation question through eight retrieval designs and lets the numbers pick one.
+# MAGIC **BricksterBank contact centre assistant, step 3 of 4.** The assistant is only as good as the passages it is handed. This notebook runs every evaluation question through nine retrieval designs and lets the numbers pick one. Designs 1 to 8 search the original index. Design 9 is the chosen design on a second index, built to test a fix for the weakness found in the first run.
 # MAGIC
 # MAGIC **What is measured, for the 60 answerable questions:**
 # MAGIC
@@ -38,11 +38,21 @@ ENDPOINT_NAME = "bricksterbank_support"
 
 index = AISearchClient().get_index(endpoint_name=ENDPOINT_NAME, index_name=INDEX_NAME)
 
+# The chunking experiment from notebook 02: the same chunks with the Purpose sentence in every header.
+# It may not exist on this workspace. A search that asks for it then fails with a clear message.
+PURPOSE_INDEX_NAME = f"{FQ}.policy_chunks_purpose_index"
+try:
+    purpose_index = AISearchClient().get_index(endpoint_name=ENDPOINT_NAME, index_name=PURPOSE_INDEX_NAME)
+    purpose_index.describe()
+except Exception as ex:
+    purpose_index, purpose_index_error = None, f"{type(ex).__name__}: {str(ex)[:200]}"
+    print("purpose index is not available:", purpose_index_error)
+
 RETURN_COLUMNS = ["chunk_id", "doc_id", "policy_id", "country", "version", "valid_from", "valid_to",
                   "section_no", "section_title", "text"]
 COUNTRY_NAMES = {"UK": "the United Kingdom", "DE": "Germany", "ES": "Spain"}
 
-def search(question, country=None, as_of=None, mode="hybrid", k=5, rerank=False):
+def search(question, country=None, as_of=None, mode="hybrid", k=5, rerank=False, use_purpose_index=False):
     # country and as_of are the agent's context. They become filters inside the search,
     # so a chunk from another country or another point in time is never ranked at all.
     filters = {}
@@ -60,7 +70,9 @@ def search(question, country=None, as_of=None, mode="hybrid", k=5, rerank=False)
     if rerank:
         from databricks.ai_search.reranker import DatabricksReranker
         kwargs["reranker"] = DatabricksReranker(columns_to_rerank=["text"])
-    response = index.similarity_search(**kwargs)
+    if use_purpose_index and purpose_index is None:
+        raise RuntimeError(f"the purpose index does not exist on this workspace ({purpose_index_error})")
+    response = (purpose_index if use_purpose_index else index).similarity_search(**kwargs)
     names = [c["name"] for c in response["manifest"]["columns"]]
     rows = [dict(zip(names, row)) for row in (response.get("result") or {}).get("data_array") or []]
     for r in rows:
@@ -70,7 +82,7 @@ def search(question, country=None, as_of=None, mode="hybrid", k=5, rerank=False)
 
 # COMMAND ----------
 
-# DBTITLE 1,Evaluation questions and the eight designs
+# DBTITLE 1,Evaluation questions and the nine designs
 questions = [r.asDict() for r in spark.table(f"{FQ}.eval_questions").orderBy("question_id").collect()]
 print(len(questions), "questions,", sum(q["answerable"] for q in questions), "answerable")
 
@@ -84,6 +96,7 @@ VARIANTS = [
     ("6 vector, country + validity filter",        dict(mode="ann", country=True, validity=True)),
     ("7 full text, country + validity filter",     dict(mode="FULL_TEXT", country=True, validity=True)),
     ("8 hybrid, both filters, reranked",           dict(mode="hybrid", country=True, validity=True, rerank=True)),
+    ("9 hybrid, both filters, purpose in chunk",   dict(mode="hybrid", country=True, validity=True, use_purpose_index=True)),
 ]
 K = 5
 
@@ -113,7 +126,7 @@ def run_one(task):
             rows = search(text,
                           country=q["country"] if cfg.get("country") else None,
                           as_of=q["as_of"] if cfg.get("validity") else None,
-                          mode=cfg["mode"], k=K, rerank=cfg.get("rerank", False))
+                          mode=cfg["mode"], k=K, rerank=cfg.get("rerank", False), use_purpose_index=cfg.get("use_purpose_index", False))
             ms = int((time.time() - t0) * 1000)
             if not rows:
                 return [dict(EMPTY, variant=name, question_id=q["question_id"], rank=0, elapsed_ms=ms, error="no results")]
@@ -132,7 +145,7 @@ runnable, skipped = [], {}
 for name, cfg in VARIANTS:
     try:
         search(questions[0]["question"], country=questions[0]["country"] if cfg.get("country") else None,
-               as_of=questions[0]["as_of"] if cfg.get("validity") else None, mode=cfg["mode"], k=K, rerank=cfg.get("rerank", False))
+               as_of=questions[0]["as_of"] if cfg.get("validity") else None, mode=cfg["mode"], k=K, rerank=cfg.get("rerank", False), use_purpose_index=cfg.get("use_purpose_index", False))
         runnable.append((name, cfg))
     except Exception as ex:
         skipped[name] = f"{type(ex).__name__}: {str(ex)[:400]}"
@@ -261,6 +274,18 @@ ranked = sorted([m for m in metrics if m["answerable_n"] == full], key=lambda m:
 best = ranked[0]
 baseline = next(m for m in metrics if m["variant"].startswith("2 "))
 print("chosen design:", best["variant"])
+
+# The chunking experiment, side by side with the design it tries to improve. Same filters, same questions.
+before = next((m for m in metrics if m["variant"].startswith("5 ")), None)
+after = next((m for m in metrics if m["variant"].startswith("9 ")), None)
+if before and after:
+    print("purpose folded into every chunk, before and after:")
+    for c in ("hit_at_1", "hit_at_3", "hit_at_5", "mrr"):
+        print(f"   {c:<10} {before[c]} -> {after[c]}")
+    if best is after:
+        print("   Design 9 wins. Notebook 04 still answers from the original index until USE_PURPOSE_INDEX is set to True there.")
+else:
+    print("design 9 was not measured on this workspace, see SKIPPED above")
 print(f"hit at 1: {baseline['hit_at_1']} with no filter, {best['hit_at_1']} with the chosen design")
 print(f"first result is the wrong version or the wrong country: "
       f"{round(baseline['top1_wrong_version'] + baseline['top1_wrong_country'], 3)} with no filter, "

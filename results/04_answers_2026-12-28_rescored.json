@@ -1,0 +1,179 @@
+{
+ "run": "2026-12-28, Databricks Free Edition, serverless, notebook bricksterbank_support/experiments_2026-12-28/04_rescore_saved_answers, Run all, one run",
+ "what_this_is": "The answers and judge verdicts saved by the 2026-12-28 run of notebook 04 (results/04_answers_2026-12-28.json), scored again with the corrected deterministic scorer. REUSE_SAVED_ANSWERS = True: no search, no answer generation, no judge call.",
+ "scorer_change": "A citation is a policy id in the first paragraph of the answer. Ids in later paragraphs are mentions and do not decide the outcome. If the first paragraph cites nothing, the whole text is checked. The expected value must be in the first paragraph.",
+ "reused_saved_answers": true,
+ "deterministic": {
+  "A no filter": {
+   "correct": 47,
+   "wrong_source": 2,
+   "wrong_other": 1,
+   "false_refusal": 10,
+   "correct_refusal": 9,
+   "invented_answer": 0,
+   "answerable": 60,
+   "unanswerable": 9,
+   "expected_in_context": 48,
+   "with_citation": 55,
+   "label_exact": 45,
+   "extra_text": 8,
+   "mentions_out_of_scope_only": 1
+  },
+  "A20 no filter": {
+   "correct": 58,
+   "wrong_source": 2,
+   "wrong_other": 0,
+   "false_refusal": 0,
+   "correct_refusal": 9,
+   "invented_answer": 0,
+   "answerable": 60,
+   "unanswerable": 9,
+   "expected_in_context": 59,
+   "with_citation": 60,
+   "label_exact": 54,
+   "extra_text": 6,
+   "mentions_out_of_scope_only": 2
+  },
+  "B governed": {
+   "correct": 60,
+   "wrong_source": 0,
+   "wrong_other": 0,
+   "false_refusal": 0,
+   "correct_refusal": 9,
+   "invented_answer": 0,
+   "answerable": 60,
+   "unanswerable": 9,
+   "expected_in_context": 60,
+   "with_citation": 60,
+   "label_exact": 58,
+   "extra_text": 7,
+   "mentions_out_of_scope_only": 0
+  }
+ },
+ "changed_outcome_against_first_scoring": [
+  [
+   "A20 no filter",
+   "Q034",
+   "wrong_source",
+   "correct"
+  ],
+  [
+   "A20 no filter",
+   "Q043",
+   "wrong_source",
+   "correct"
+  ],
+  [
+   "A no filter",
+   "Q057",
+   "wrong_source",
+   "correct"
+  ]
+ ],
+ "still_wrong_source": {
+  "A no filter": {
+   "Q043": "right figure, cites POL-UK-OVD-v2, which is not yet in force",
+   "Q031": "2 months instead of 1 month, cites POL-ES-CMP-v1"
+  },
+  "A20 no filter": {
+   "Q036": "EUR 8 instead of EUR 10, cites POL-DE-LSC-v2, which is not yet in force",
+   "Q050": "right rule, cites POL-ES-GWR-v2 and POL-DE-GWR-v1 next to the UK policy"
+  }
+ },
+ "wrong_other": {
+  "A no filter": {
+   "Q022": "tells the agent to approve a refund that needs a team leader"
+  }
+ },
+ "judge": {
+  "A no filter": {
+   "answers": 69,
+   "judged": 69,
+   "judge_correct": 55,
+   "checks_correct": 56,
+   "agree": 66
+  },
+  "A20 no filter": {
+   "answers": 69,
+   "judged": 69,
+   "judge_correct": 67,
+   "checks_correct": 67,
+   "agree": 67
+  },
+  "B governed": {
+   "answers": 69,
+   "judged": 69,
+   "judge_correct": 67,
+   "checks_correct": 69,
+   "agree": 67
+  }
+ },
+ "mlflow": {
+  "A no filter": {
+   "deterministic_check/mean": 0.812,
+   "no_out_of_scope_citation/mean": 0.928,
+   "judge_correct/mean": 0.797
+  },
+  "A20 no filter": {
+   "deterministic_check/mean": 0.971,
+   "judge_correct/mean": 0.971,
+   "no_out_of_scope_citation/mean": 0.971
+  },
+  "B governed": {
+   "deterministic_check/mean": 1.0,
+   "judge_correct/mean": 0.971,
+   "no_out_of_scope_citation/mean": 1.0
+  }
+ },
+ "disagreements": [
+  [
+   "A no filter",
+   "Q015",
+   "correct",
+   "INCORRECT"
+  ],
+  [
+   "A no filter",
+   "Q043",
+   "wrong_source",
+   "CORRECT"
+  ],
+  [
+   "A20 no filter",
+   "Q004",
+   "correct",
+   "INCORRECT"
+  ],
+  [
+   "A no filter",
+   "Q050",
+   "correct",
+   "INCORRECT"
+  ],
+  [
+   "B governed",
+   "Q011",
+   "correct",
+   "INCORRECT"
+  ],
+  [
+   "A20 no filter",
+   "Q050",
+   "wrong_source",
+   "CORRECT"
+  ],
+  [
+   "B governed",
+   "Q004",
+   "correct",
+   "INCORRECT"
+  ]
+ ],
+ "judge_not_judged": 0,
+ "failed_generations": 0,
+ "b_not_correct": [],
+ "not_verified": [
+  "A full run of notebook 04 with the corrected scorer and REUSE_SAVED_ANSWERS = False",
+  "The second paragraph of 18 of the 21 answers that have one"
+ ]
+}

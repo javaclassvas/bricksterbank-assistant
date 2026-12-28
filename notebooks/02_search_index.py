@@ -87,54 +87,54 @@ print(json.dumps({k: v for k, v in info.items() if k in ("name", "endpoint_type"
 # COMMAND ----------
 
 # DBTITLE 1,Create the index, or sync it
-def get_index_or_none():
+def ensure_index(index_name, source_table, expected_rows):
+    # Create the Delta Sync index if it is missing, otherwise trigger a sync. Then wait until every row is indexed.
     try:
-        ix = client.get_index(endpoint_name=ENDPOINT_NAME, index_name=INDEX_NAME)
+        ix = client.get_index(endpoint_name=ENDPOINT_NAME, index_name=index_name)
         ix.describe()
-        return ix
+        created_now = False
     except Exception as ex:
         print("index not found yet:", type(ex).__name__, str(ex)[:160])
-        return None
+        client.create_delta_sync_index(
+            endpoint_name=ENDPOINT_NAME,
+            index_name=index_name,
+            primary_key="chunk_id",
+            source_table_name=source_table,
+            pipeline_type="TRIGGERED",
+            embedding_source_column="text",
+            embedding_model_endpoint_name=EMBEDDING_MODEL,
+            columns_to_sync=INDEX_COLUMNS,
+        )
+        print("requested index:", index_name)
+        ix = client.get_index(endpoint_name=ENDPOINT_NAME, index_name=index_name)
+        created_now = True
 
-index = get_index_or_none()
-created_now = index is None
-if created_now:
-    client.create_delta_sync_index(
-        endpoint_name=ENDPOINT_NAME,
-        index_name=INDEX_NAME,
-        primary_key="chunk_id",
-        source_table_name=SOURCE_TABLE,
-        pipeline_type="TRIGGERED",
-        embedding_source_column="text",
-        embedding_model_endpoint_name=EMBEDDING_MODEL,
-        columns_to_sync=INDEX_COLUMNS,
-    )
-    print("requested index:", INDEX_NAME)
-    index = client.get_index(endpoint_name=ENDPOINT_NAME, index_name=INDEX_NAME)
+    def index_status():
+        d = ix.describe()
+        s = d.get("status") or {}
+        return bool(s.get("ready")), s.get("detailed_state"), s.get("indexed_row_count"), s.get("message"), d
 
-def index_status():
-    d = index.describe()
-    s = d.get("status") or {}
-    return bool(s.get("ready")), s.get("detailed_state"), s.get("indexed_row_count"), s.get("message"), d
-
-ready, state, rows, message, description = index_status()
-if not created_now and ready:
-    index.sync()          # the index exists: pick up whatever changed in the Delta table
-    print("triggered a sync of the existing index")
-    time.sleep(20)
-
-started = time.time()
-deadline = time.time() + 30 * 60
-while True:
     ready, state, rows, message, description = index_status()
-    print(f"{int(time.time() - started):>5}s  ready={ready}  state={state}  indexed_rows={rows}")
-    if ready and rows == source_rows:
-        break
-    if time.time() > deadline:
-        raise RuntimeError(f"index is not ready: {json.dumps(description, default=str)[:1200]}")
-    time.sleep(30)
+    if not created_now and ready:
+        ix.sync()          # the index exists: pick up whatever changed in the Delta table
+        print("triggered a sync of the existing index")
+        time.sleep(20)
 
-print(json.dumps({k: v for k, v in description.items() if k in ("name", "endpoint_name", "primary_key", "index_type", "status")}, default=str)[:900])
+    started = time.time()
+    deadline = time.time() + 30 * 60
+    while True:
+        ready, state, rows, message, description = index_status()
+        print(f"{int(time.time() - started):>5}s  ready={ready}  state={state}  indexed_rows={rows}")
+        if ready and rows == expected_rows:
+            break
+        if time.time() > deadline:
+            raise RuntimeError(f"index is not ready: {json.dumps(description, default=str)[:1200]}")
+        time.sleep(30)
+
+    print(json.dumps({k: v for k, v in description.items() if k in ("name", "endpoint_name", "primary_key", "index_type", "status")}, default=str)[:900])
+    return ix, rows, state
+
+index, rows, state = ensure_index(INDEX_NAME, SOURCE_TABLE, source_rows)
 
 # COMMAND ----------
 
@@ -191,3 +191,30 @@ print("RESULT_JSON:" + json.dumps({
     "unfiltered": [[r["doc_id"], r["country"]] for r in unfiltered],
     "filtered": [[r["doc_id"], r["country"]] for r in filtered],
 }))
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## 3. A second index for the chunking experiment
+# MAGIC
+# MAGIC Same endpoint, same embedding model, same columns. The only difference is the source table: `policy_chunks_purpose`, where the Purpose sentence sits in the header of every chunk. Notebook 03 measures it as design 9 against the chosen design.
+# MAGIC
+# MAGIC Free Edition allows one search endpoint. Whether it accepts a second index on that endpoint is something to find out, not to assume, so this cell does not stop the notebook if the platform says no. It records the message, and notebook 03 then skips design 9 with the reason.
+
+# COMMAND ----------
+
+# DBTITLE 1,Create the second index, or record why not
+PURPOSE_TABLE = f"{FQ}.policy_chunks_purpose"
+PURPOSE_INDEX_NAME = f"{FQ}.policy_chunks_purpose_index"
+
+try:
+    purpose_rows = spark.table(PURPOSE_TABLE).count()
+    print("source table:", PURPOSE_TABLE, "rows:", purpose_rows)
+    _, purpose_indexed, purpose_state = ensure_index(PURPOSE_INDEX_NAME, PURPOSE_TABLE, purpose_rows)
+    purpose_result = {"source_rows": purpose_rows, "indexed_rows": purpose_indexed, "index_state": purpose_state}
+except Exception as ex:
+    purpose_result = {"error": f"{type(ex).__name__}: {str(ex)[:600]}"}
+    print("The second index was not built on this workspace:", purpose_result["error"])
+    print("Notebook 03 skips design 9 and prints the reason.")
+
+print("RESULT_JSON:" + json.dumps({"purpose_index": purpose_result}))

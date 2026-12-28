@@ -4,14 +4,17 @@
 # MAGIC
 # MAGIC **BricksterBank contact centre assistant, step 4 of 4.** An agent asks a question on a live call. The assistant answers from the policy that applies to that agent today, cites it, and says so when the library has no answer.
 # MAGIC
-# MAGIC Two pipelines answer all 69 evaluation questions. **Everything is identical except retrieval**: same model, same prompt, same number of passages.
+# MAGIC Three pipelines answer all 69 evaluation questions. **Everything is identical except retrieval**: same model, same prompt.
 # MAGIC
-# MAGIC | Pipeline | Retrieval | The model is told the agent's country and the date |
-# MAGIC |---|---|---|
-# MAGIC | A, no filter | Hybrid search over the whole library | Yes, and it is told to ignore passages that do not apply |
-# MAGIC | B, governed | Hybrid search, filtered to the agent's country and to the policy version in force | Yes |
+# MAGIC | Pipeline | Retrieval | Passages | The model is told the agent's country and the date |
+# MAGIC |---|---|---|---|
+# MAGIC | A, no filter | Hybrid search over the whole library | 5 | Yes, and it is told to ignore passages that do not apply |
+# MAGIC | A20, no filter | The same search | 20 | Yes, the same rule |
+# MAGIC | B, governed | Hybrid search, filtered to the agent's country and to the policy version in force | 5 | Yes |
 # MAGIC
-# MAGIC Pipeline A is the strongest form of "let the model sort it out": it sees the validity dates of every passage and has an explicit rule. If prompting were enough, A would match B.
+# MAGIC Pipeline A is "let the model sort it out": it sees the validity dates of every passage and has an explicit rule. If prompting were enough, A would match B.
+# MAGIC
+# MAGIC **Why A20 exists.** With 5 passages and no filter the answer section reaches the model for only 47 of 60 questions, so most of A's refusals are a retrieval miss and not a failure of the model. The obvious objection is "give it more passages". A20 does that. If it closes the gap, the case for the filter is weaker than this notebook first claimed, and the result will say so. What to watch is not only how many answers are correct but how many come from a source that does not apply: more passages also means more passages from other countries and other periods.
 # MAGIC
 # MAGIC **How answers are scored**
 # MAGIC
@@ -40,11 +43,21 @@ ENDPOINT_NAME = "bricksterbank_support"
 
 index = AISearchClient().get_index(endpoint_name=ENDPOINT_NAME, index_name=INDEX_NAME)
 
+# The chunking experiment from notebook 02: the same chunks with the Purpose sentence in every header.
+# It may not exist on this workspace. A search that asks for it then fails with a clear message.
+PURPOSE_INDEX_NAME = f"{FQ}.policy_chunks_purpose_index"
+try:
+    purpose_index = AISearchClient().get_index(endpoint_name=ENDPOINT_NAME, index_name=PURPOSE_INDEX_NAME)
+    purpose_index.describe()
+except Exception as ex:
+    purpose_index, purpose_index_error = None, f"{type(ex).__name__}: {str(ex)[:200]}"
+    print("purpose index is not available:", purpose_index_error)
+
 RETURN_COLUMNS = ["chunk_id", "doc_id", "policy_id", "country", "version", "valid_from", "valid_to",
                   "section_no", "section_title", "text"]
 COUNTRY_NAMES = {"UK": "the United Kingdom", "DE": "Germany", "ES": "Spain"}
 
-def search(question, country=None, as_of=None, mode="hybrid", k=5, rerank=False):
+def search(question, country=None, as_of=None, mode="hybrid", k=5, rerank=False, use_purpose_index=False):
     # country and as_of are the agent's context. They become filters inside the search,
     # so a chunk from another country or another point in time is never ranked at all.
     filters = {}
@@ -62,7 +75,9 @@ def search(question, country=None, as_of=None, mode="hybrid", k=5, rerank=False)
     if rerank:
         from databricks.ai_search.reranker import DatabricksReranker
         kwargs["reranker"] = DatabricksReranker(columns_to_rerank=["text"])
-    response = index.similarity_search(**kwargs)
+    if use_purpose_index and purpose_index is None:
+        raise RuntimeError(f"the purpose index does not exist on this workspace ({purpose_index_error})")
+    response = (purpose_index if use_purpose_index else index).similarity_search(**kwargs)
     names = [c["name"] for c in response["manifest"]["columns"]]
     rows = [dict(zip(names, row)) for row in (response.get("result") or {}).get("data_array") or []]
     for r in rows:
@@ -81,9 +96,16 @@ K = 5
 REFUSAL = "NOT_COVERED"
 TODAY = "2026-12-15"                           # the library's "today", pinned so that every run gives the same result
 
+# True: read the answers and the judge verdicts that the last full run saved, and only score them again.
+# No search and no model call. For changing a scorer without changing what it scores.
+REUSE_SAVED_ANSWERS = False
+
+USE_PURPOSE_INDEX = False                      # set to True only after notebook 03 shows that design 9 beats design 5
+
 PIPELINES = {
-    "A no filter": dict(country=False, validity=False),
-    "B governed":  dict(country=True, validity=True),     # the design chosen in notebook 03
+    "A no filter":   dict(country=False, validity=False, k=K),
+    "A20 no filter": dict(country=False, validity=False, k=20),   # the same design with four times the passages
+    "B governed":    dict(country=True, validity=True, k=K, use_purpose_index=USE_PURPOSE_INDEX),   # chosen in notebook 03
 }
 
 from mlflow.deployments import get_deploy_client
@@ -158,7 +180,8 @@ def prepare(task):
     for attempt in range(4):
         try:
             passages = search(q["question"], country=q["country"] if cfg["country"] else None,
-                              as_of=q["as_of"] if cfg["validity"] else None, k=K)
+                              as_of=q["as_of"] if cfg["validity"] else None, k=cfg["k"],
+                              use_purpose_index=cfg.get("use_purpose_index", False))
             break
         except Exception as ex:
             if attempt == 3:
@@ -166,28 +189,36 @@ def prepare(task):
             time.sleep(2 * (attempt + 1))
     return (name, q["question_id"], [p["chunk_id"] for p in passages], build_prompt(q["question"], q["country"], q["as_of"], passages))
 
-tasks = [(name, cfg, q) for name, cfg in PIPELINES.items() for q in questions]
-with ThreadPoolExecutor(max_workers=4) as pool:
-    prompt_rows = list(pool.map(prepare, tasks))
-
-(spark.createDataFrame(prompt_rows, "pipeline string, question_id string, passages array<string>, prompt string")
- .write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{FQ}.answer_prompts"))
-print(len(prompt_rows), "prompts written to", f"{FQ}.answer_prompts")
-print("average prompt length:", int(sum(len(r[3]) for r in prompt_rows) / len(prompt_rows)), "characters")
+if REUSE_SAVED_ANSWERS:
+    prompt_rows = [(r["pipeline"], r["question_id"], r["passages"], r["prompt"]) for r in spark.table(f"{FQ}.answer_prompts").collect()]
+    print("REUSE_SAVED_ANSWERS: no search.", len(prompt_rows), "prompts read from", f"{FQ}.answer_prompts")
+else:
+    tasks = [(name, cfg, q) for name, cfg in PIPELINES.items() for q in questions]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        prompt_rows = list(pool.map(prepare, tasks))
+    (spark.createDataFrame(prompt_rows, "pipeline string, question_id string, passages array<string>, prompt string")
+     .write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{FQ}.answer_prompts"))
+    print(len(prompt_rows), "prompts written to", f"{FQ}.answer_prompts")
+for name in PIPELINES:
+    lengths = [len(r[3]) for r in prompt_rows if r[0] == name]
+    print(f"{name}: average prompt length {int(sum(lengths) / len(lengths))} characters")
 
 # COMMAND ----------
 
 # DBTITLE 1,Generate every answer with ai_query
 started = time.time()
-spark.sql(f'''
-CREATE OR REPLACE TABLE {FQ}.answer_outputs AS
-SELECT pipeline, question_id, passages, prompt,
-       ai_query('{ANSWER_MODEL}', prompt,
-                modelParameters => named_struct('max_tokens', 300, 'temperature', 0.0),
-                failOnError => false) AS response
-FROM {FQ}.answer_prompts
-''')
-spark.sql(f"COMMENT ON TABLE {FQ}.answer_outputs IS 'Prompt and model response for every evaluation question and pipeline. The audit trail of the assistant.'")
+if REUSE_SAVED_ANSWERS:
+    print("REUSE_SAVED_ANSWERS: no model call. Reading", f"{FQ}.answer_outputs")
+else:
+    spark.sql(f'''
+    CREATE OR REPLACE TABLE {FQ}.answer_outputs AS
+    SELECT pipeline, question_id, passages, prompt,
+           ai_query('{ANSWER_MODEL}', prompt,
+                    modelParameters => named_struct('max_tokens', 300, 'temperature', 0.0),
+                    failOnError => false) AS response
+    FROM {FQ}.answer_prompts
+    ''')
+    spark.sql(f"COMMENT ON TABLE {FQ}.answer_outputs IS 'Prompt and model response for every evaluation question and pipeline. The audit trail of the assistant.'")
 spark.table(f"{FQ}.answer_outputs").printSchema()
 
 outputs = [r.asDict() for r in spark.sql(f'''
@@ -233,7 +264,12 @@ print(f"after the second pass: {len(failed)} failed or empty")
 # MAGIC
 # MAGIC Limit of this check: 18 of the 60 answerable questions have no single number to look for. For those it only verifies the citation. The judge in the next section reads the content.
 # MAGIC
-# MAGIC **Rough edge, kept visible.** A citation counts when the document id appears in the answer. The first version of the check required the label exactly as it was given, `[POL-UK-DSP-v2 s2]`, and on the first run it marked three correct answers of pipeline B as wrong. The model had cited the rule, `[POL-UK-FRD-v1 s2.1]`, which is more precise than what I asked for. I found it by reading the failures in section 4, not from the score. The exact-label rate is still reported, because it says something for production: a free-text citation format is a request, not a contract.
+# MAGIC **Two corrections to this check, kept visible.** Both were found by reading the failures in section 4, not from the score.
+# MAGIC
+# MAGIC 1. The first version required the label exactly as it was given, `[POL-UK-DSP-v2 s2]`, and marked three correct answers of pipeline B as wrong. The model had cited the rule, `[POL-UK-FRD-v1 s2.1]`. A citation is now a document id, and the exact-label rate is reported separately, because a free-text citation format is a request, not a contract.
+# MAGIC 2. The second version counted every document id anywhere in the text. With 20 unfiltered passages the model sometimes gives the right figure from the right version and then adds a paragraph such as "v2 is not yet in force". That was scored as citing v2. The answer proper is now the first paragraph. Document ids in later paragraphs are mentions: they do not decide the outcome and are counted on their own line.
+# MAGIC
+# MAGIC The second rule is a heuristic on free text and can be wrong in the other direction: a model that hides its real source in a second paragraph would pass. Two guards: if the first paragraph cites nothing, the whole text is checked, and section 4 prints every answer the two rules score differently, in full. The real fix is structured output with a citation field.
 
 # COMMAND ----------
 
@@ -317,9 +353,13 @@ def contains_value(answer, value):
 # COMMAND ----------
 
 # DBTITLE 1,Score every answer
-# A citation is any policy document id that appears in the answer. The first version of this check
-# demanded the exact label "[POL-UK-DSP-v2 s2]" and scored three correct answers as wrong, because the
-# model writes the rule number: "[POL-UK-FRD-v1 s2.1]". The label format is now measured separately.
+# Two corrections live here, both found by reading failures.
+# 1. The first version demanded the exact label "[POL-UK-DSP-v2 s2]" and scored three correct answers as
+#    wrong, because the model writes the rule number: "[POL-UK-FRD-v1 s2.1]". So a citation is a document
+#    id, and the label format is measured separately.
+# 2. The second version counted every document id anywhere in the text. An answer that gives the right
+#    figure from v1 and then adds a paragraph "v2 is not yet in force" was scored as citing v2. So the
+#    answer proper is the first paragraph, and ids in later paragraphs are mentions, reported separately.
 DOC_ID = re.compile(r"POL-[A-Z]+-[A-Z]+-v\d+")
 BRACKETED = re.compile(r"\[POL-[^\]]*\]")
 
@@ -333,12 +373,22 @@ def in_scope(doc_id, country, as_of):
     d = docs.get(doc_id)
     return bool(d) and d["country"] in (country, "GLOBAL") and d["effective_from"] <= as_of < d["effective_to"]
 
+def answer_proper(answer):
+    # The first paragraph is the answer. What follows a blank line is the model explaining itself.
+    # If the first paragraph cites nothing, the whole text is the answer, so that nothing escapes the check.
+    parts = re.split(r"\n\s*\n", (answer or "").strip(), maxsplit=1)
+    head, tail = parts[0], (parts[1] if len(parts) > 1 else "")
+    return (head, tail) if DOC_ID.search(head) else ((answer or "").strip(), "")
+
 def score(q, answer):
     answer = (answer or "").strip()
     refused = REFUSAL in answer
-    cited = sorted(set(DOC_ID.findall(answer)))
+    head, tail = answer_proper(answer)
+    cited = sorted(set(DOC_ID.findall(head)))
+    mentioned = sorted(set(DOC_ID.findall(tail)) - set(cited))
     out_of_scope = [d for d in cited if not in_scope(d, q["country"], q["as_of"])]
-    values_ok = all(contains_value(answer, v) for v in q["key_values"])
+    mentioned_out_of_scope = [d for d in mentioned if not in_scope(d, q["country"], q["as_of"])]
+    values_ok = all(contains_value(head, v) for v in q["key_values"])
     if not q["answerable"]:
         outcome = "correct_refusal" if refused else "invented_answer"
     elif refused:
@@ -349,7 +399,8 @@ def score(q, answer):
         outcome = "correct"
     else:
         outcome = "wrong_other"
-    return dict(outcome=outcome, refused=refused, cited=cited, out_of_scope=out_of_scope, values_ok=values_ok)
+    return dict(outcome=outcome, refused=refused, cited=cited, out_of_scope=out_of_scope, values_ok=values_ok,
+                mentioned_out_of_scope=mentioned_out_of_scope, extra_text=bool(tail.strip()))
 
 by_id = {q["question_id"]: q for q in questions}
 scored = []
@@ -360,17 +411,19 @@ for o in outputs:
                        country=q["country"], as_of=q["as_of"], question=q["question"], expected_answer=q["expected_answer"],
                        expected_doc_id=q["expected_doc_id"], answer=(o["answer"] or "").strip(), outcome=s["outcome"],
                        cited=s["cited"], out_of_scope=s["out_of_scope"], values_ok=s["values_ok"],
+                       mentioned_out_of_scope=s["mentioned_out_of_scope"], extra_text=s["extra_text"],
                        label_exact=label_exact(o["answer"], o["passages"]),
                        expected_in_context=bool(q["expected_chunk_id"]) and q["expected_chunk_id"] in (o["passages"] or [])))
 
 columns = ["pipeline", "question_id", "category", "answerable", "country", "as_of", "question", "expected_answer", "expected_doc_id",
-           "answer", "outcome", "cited", "out_of_scope", "values_ok", "label_exact", "expected_in_context"]
+           "answer", "outcome", "cited", "out_of_scope", "values_ok", "mentioned_out_of_scope", "extra_text", "label_exact", "expected_in_context"]
 schema = ("pipeline string, question_id string, category string, answerable boolean, country string, as_of string, question string, "
           "expected_answer string, expected_doc_id string, answer string, outcome string, cited array<string>, "
-          "out_of_scope array<string>, values_ok boolean, label_exact boolean, expected_in_context boolean")
+          "out_of_scope array<string>, values_ok boolean, mentioned_out_of_scope array<string>, extra_text boolean, "
+          "label_exact boolean, expected_in_context boolean")
 (spark.createDataFrame([tuple(r[c] for c in columns) for r in scored], schema)
  .write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{FQ}.answer_scores"))
-spark.sql(f"COMMENT ON TABLE {FQ}.answer_scores IS 'Deterministic outcome of every answer of both pipelines.'")
+spark.sql(f"COMMENT ON TABLE {FQ}.answer_scores IS 'Deterministic outcome of every answer of every pipeline.'")
 
 OUTCOMES = ["correct", "wrong_source", "wrong_other", "false_refusal", "correct_refusal", "invented_answer"]
 summary = {}
@@ -381,7 +434,9 @@ for name in PIPELINES:
     with_citation = [r for r in rows if r["label_exact"] is not None]
     summary[name] = dict(counts, answerable=answerable, unanswerable=len(rows) - answerable,
                          expected_in_context=sum(1 for r in rows if r["expected_in_context"]),
-                         with_citation=len(with_citation), label_exact=sum(1 for r in with_citation if r["label_exact"]))
+                         with_citation=len(with_citation), label_exact=sum(1 for r in with_citation if r["label_exact"]),
+                         extra_text=sum(1 for r in rows if r["extra_text"]),
+                         mentions_out_of_scope_only=sum(1 for r in rows if r["mentioned_out_of_scope"] and not r["out_of_scope"]))
 
 print(f"{'pipeline':<16}" + "".join(f"{o:>17}" for o in OUTCOMES) + f"{'answer in context':>20}")
 for name, s in summary.items():
@@ -392,6 +447,8 @@ for name, s in summary.items():
           f"{s['wrong_source']} answered from the wrong country or period, "
           f"{s['correct_refusal']} of {s['unanswerable']} unanswerable questions refused")
     print(f"   citation label copied exactly as given: {s['label_exact']} of {s['with_citation']} answers that cite something")
+    print(f"   answers with a second paragraph after the answer: {s['extra_text']} of {len([r for r in scored if r['pipeline'] == name])}. "
+          f"Of those, {s['mentions_out_of_scope_only']} name an out-of-scope document only there (the old rule scored these wrong_source)")
 
 display(spark.table(f"{FQ}.answer_scores").groupBy("pipeline").pivot("outcome", OUTCOMES).count().orderBy("pipeline"))
 display(spark.table(f"{FQ}.answer_scores").groupBy("category").pivot("pipeline").agg({"outcome": "collect_list"}).orderBy("category"))
@@ -401,7 +458,7 @@ display(spark.table(f"{FQ}.answer_scores").groupBy("category").pivot("pipeline")
 # MAGIC %md
 # MAGIC ## 4. Read the failures
 # MAGIC
-# MAGIC A score is a summary. These are the answers behind it: every wrong-source answer of pipeline A, and everything pipeline B did not get right.
+# MAGIC A score is a summary. These are the answers behind it: every wrong-source answer of pipelines A and A20, and everything pipeline B did not get right.
 
 # COMMAND ----------
 
@@ -411,12 +468,19 @@ def show_failures(title, rows, limit=8):
     for r in rows[:limit]:
         print(f"{r['question_id']} [{r['category']}, agent in {r['country']}, date {r['as_of']}] {r['question']}")
         print(f"   expected: {r['expected_answer'][:150]}")
-        print(f"   answered: {r['answer'][:230]}")
-        print(f"   outcome: {r['outcome']}, cited out of scope: {r['out_of_scope']}, expected passage was in the context: {r['expected_in_context']}")
+        print(f"   answered: {' / '.join(r['answer'].split(chr(10)))[:900]}")
+        print(f"   outcome: {r['outcome']}, cited out of scope: {r['out_of_scope']}, named only after the answer: {r['mentioned_out_of_scope']}, "
+              f"expected passage was in the context: {r['expected_in_context']}")
     print()
 
 show_failures("A no filter, answered from the wrong country or period",
               [r for r in scored if r["pipeline"] == "A no filter" and r["outcome"] == "wrong_source"])
+show_failures("A20 no filter, answered from the wrong country or period",
+              [r for r in scored if r["pipeline"] == "A20 no filter" and r["outcome"] == "wrong_source"], limit=20)
+show_failures("every pipeline, wrong for another reason",
+              [r for r in scored if r["outcome"] == "wrong_other"], limit=20)
+show_failures("every pipeline, an out-of-scope document is named only after the answer (not counted as a citation)",
+              [r for r in scored if r["mentioned_out_of_scope"] and not r["out_of_scope"]], limit=20)
 show_failures("B governed, everything that is not correct",
               [r for r in scored if r["pipeline"] == "B governed" and r["outcome"] not in ("correct", "correct_refusal")], limit=20)
 
@@ -452,19 +516,22 @@ def judge_prompt(r):
             f"Reference answer: {r['expected_answer']}\nAssistant's answer: {r['answer']}\n")
 
 judge_prompts = {(r["pipeline"], r["question_id"]): judge_prompt(r) for r in scored}
-(spark.createDataFrame([(k[0], k[1], v) for k, v in judge_prompts.items()], "pipeline string, question_id string, prompt string")
- .write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{FQ}.judge_prompts"))
-
 started = time.time()
-# The judge is a reasoning model. It needs room to think before it writes: with a small max_tokens it returns nothing.
-spark.sql(f'''
-CREATE OR REPLACE TABLE {FQ}.judge_outputs AS
-SELECT pipeline, question_id,
-       ai_query('{JUDGE_MODEL}', prompt,
-                modelParameters => named_struct('max_tokens', 2000, 'temperature', 0.0),
-                failOnError => false) AS response
-FROM {FQ}.judge_prompts
-''')
+if REUSE_SAVED_ANSWERS:
+    # The answers are the saved ones, so the saved verdicts are verdicts on exactly these answers.
+    print("REUSE_SAVED_ANSWERS: no judge call. Reading", f"{FQ}.judge_outputs")
+else:
+    (spark.createDataFrame([(k[0], k[1], v) for k, v in judge_prompts.items()], "pipeline string, question_id string, prompt string")
+     .write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{FQ}.judge_prompts"))
+    # The judge is a reasoning model. It needs room to think before it writes: with a small max_tokens it returns nothing.
+    spark.sql(f'''
+    CREATE OR REPLACE TABLE {FQ}.judge_outputs AS
+    SELECT pipeline, question_id,
+           ai_query('{JUDGE_MODEL}', prompt,
+                    modelParameters => named_struct('max_tokens', 2000, 'temperature', 0.0),
+                    failOnError => false) AS response
+    FROM {FQ}.judge_prompts
+    ''')
 raw = {(r["pipeline"], r["question_id"]): (r["text"], r["error"]) for r in spark.sql(
     f"SELECT pipeline, question_id, response.result AS text, response.errorMessage AS error FROM {FQ}.judge_outputs").collect()}
 print(f"{len(raw)} judge calls in {int(time.time() - started)}s")
@@ -506,7 +573,7 @@ print(f"not judged after the second pass: {len(not_judged)}")
 
 (spark.createDataFrame([(k[0], k[1], verdicts[k], reasons[k]) for k in verdicts], "pipeline string, question_id string, verdict string, reason string")
  .write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{FQ}.answer_judgements"))
-spark.sql(f"COMMENT ON TABLE {FQ}.answer_judgements IS 'Verdict and reason of the LLM judge for every answer of both pipelines.'")
+spark.sql(f"COMMENT ON TABLE {FQ}.answer_judgements IS 'Verdict and reason of the LLM judge for every answer of every pipeline.'")
 
 def passed(r):
     return r["outcome"] in ("correct", "correct_refusal")
@@ -581,7 +648,7 @@ try:
                         expectations={"expected_response": r["expected_answer"]})
                    for r in scored if r["pipeline"] == name]
         with mlflow.start_run(run_name=name):
-            mlflow.log_params({"answer_model": ANSWER_MODEL, "judge_model": JUDGE_MODEL, "k": K, "retrieval": json.dumps(PIPELINES[name])})
+            mlflow.log_params({"answer_model": ANSWER_MODEL, "judge_model": JUDGE_MODEL, "k": PIPELINES[name]["k"], "rescored_saved_answers": REUSE_SAVED_ANSWERS, "retrieval": json.dumps(PIPELINES[name])})
             result = mlflow.genai.evaluate(data=records, scorers=scorers)
         mlflow_summary[name] = {k: round(float(v), 3) for k, v in (getattr(result, "metrics", None) or {}).items()}
         print(name, json.dumps(mlflow_summary[name]))
@@ -592,7 +659,7 @@ except Exception as ex:
 # COMMAND ----------
 
 # DBTITLE 1,Summary
-print("RESULT_JSON:" + json.dumps({"summary": summary, "judge": judge_summary, "mlflow": mlflow_summary,
+print("RESULT_JSON:" + json.dumps({"reused_saved_answers": REUSE_SAVED_ANSWERS, "summary": summary, "judge": judge_summary, "mlflow": mlflow_summary,
                                    "judge_not_judged": len(not_judged), "judge_unjudged_in_batch": len(first_pass_unjudged),
                                    "disagreements": [[r["pipeline"], r["question_id"], r["outcome"], verdicts[(r["pipeline"], r["question_id"])]]
                                                      for r in disagreements],
@@ -612,7 +679,7 @@ print("RESULT_JSON:" + json.dumps({"summary": summary, "judge": judge_summary, "
 # DBTITLE 1,ask(): the assistant in one function
 def ask(question, country, as_of=TODAY):
     t0 = time.time()
-    passages = search(question, country=country, as_of=as_of, k=K)
+    passages = search(question, country=country, as_of=as_of, k=K, use_purpose_index=USE_PURPOSE_INDEX)
     t1 = time.time()
     answer = chat(ANSWER_MODEL, build_prompt(question, country, as_of, passages), 300)
     t2 = time.time()

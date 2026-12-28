@@ -1,0 +1,271 @@
+{
+ "run": "2026-12-28, Databricks Free Edition, serverless, notebooks in bricksterbank_support/experiments_2026-12-28, notebook 04 Run all, one run",
+ "answer_model": "databricks-llama-4-maverick",
+ "judge_model": "databricks-gpt-oss-120b",
+ "questions": {
+  "total": 69,
+  "answerable": 60,
+  "unanswerable": 9
+ },
+ "generation": {
+  "prompts": 207,
+  "seconds": 27,
+  "failed_in_batch": 0,
+  "failed_after_second_pass": 0
+ },
+ "average_prompt_characters": {
+  "A no filter": 3109,
+  "A20 no filter": 8303,
+  "B governed": 2763
+ },
+ "deterministic": {
+  "A no filter": {
+   "k": 5,
+   "correct": 46,
+   "wrong_source": 3,
+   "wrong_other": 1,
+   "false_refusal": 10,
+   "correct_refusal": 9,
+   "invented_answer": 0,
+   "expected_in_context": 48,
+   "with_citation": 55,
+   "label_exact": 45
+  },
+  "A20 no filter": {
+   "k": 20,
+   "correct": 56,
+   "wrong_source": 4,
+   "wrong_other": 0,
+   "false_refusal": 0,
+   "correct_refusal": 9,
+   "invented_answer": 0,
+   "expected_in_context": 59,
+   "with_citation": 60,
+   "label_exact": 54
+  },
+  "B governed": {
+   "k": 5,
+   "correct": 60,
+   "wrong_source": 0,
+   "wrong_other": 0,
+   "false_refusal": 0,
+   "correct_refusal": 9,
+   "invented_answer": 0,
+   "expected_in_context": 60,
+   "with_citation": 60,
+   "label_exact": 58
+  }
+ },
+ "judge": {
+  "calls": 207,
+  "seconds": 88,
+  "not_judged_in_batch": 0,
+  "not_judged_after_second_pass": 0,
+  "A no filter": {
+   "judged": 69,
+   "judge_correct": 55,
+   "checks_correct": 55,
+   "agree": 65
+  },
+  "A20 no filter": {
+   "judged": 69,
+   "judge_correct": 67,
+   "checks_correct": 65,
+   "agree": 65
+  },
+  "B governed": {
+   "judged": 69,
+   "judge_correct": 67,
+   "checks_correct": 69,
+   "agree": 67
+  }
+ },
+ "mlflow": {
+  "experiment": "bricksterbank_support/assistant_evaluation",
+  "A no filter": {
+   "deterministic_check/mean": 0.797,
+   "no_out_of_scope_citation/mean": 0.913,
+   "judge_correct/mean": 0.797
+  },
+  "A20 no filter": {
+   "deterministic_check/mean": 0.942,
+   "no_out_of_scope_citation/mean": 0.942,
+   "judge_correct/mean": 0.971
+  },
+  "B governed": {
+   "deterministic_check/mean": 1.0,
+   "no_out_of_scope_citation/mean": 1.0,
+   "judge_correct/mean": 0.971
+  }
+ },
+ "wrong_source_read_in_full_or_in_part": {
+  "note": "The notebook prints the first 230 characters of each answer. 'reading' is what those characters show.",
+  "A no filter": [
+   {
+    "id": "Q043",
+    "expected": "GBP 100",
+    "cited": "POL-UK-OVD-v2",
+    "reading": "right figure, cited from a version not yet in force"
+   },
+   {
+    "id": "Q031",
+    "expected": "1 month",
+    "cited": "POL-ES-CMP-v1",
+    "reading": "answers 2 months from a superseded version, in a muddled sentence. The expected passage was not in the context"
+   },
+   {
+    "id": "Q057",
+    "expected": "90 days",
+    "cited": "POL-UK-DSP-v1, then POL-UK-DSP-v2 later in the text",
+    "reading": "right figure and right source in the printed part. The out-of-scope id is in trailing deliberation that the printout cuts off. Likely a false alarm of the scorer, not confirmed"
+   }
+  ],
+  "A20 no filter": [
+   {
+    "id": "Q036",
+    "expected": "EUR 10",
+    "answered": "EUR 8",
+    "cited": "POL-DE-LSC-v2",
+    "reading": "WRONG NUMBER. Taken from a version that starts on 2027-02-01. The expected passage was in the context"
+   },
+   {
+    "id": "Q050",
+    "expected": "GW-02 definition",
+    "cited": "POL-UK-GWR-v2, POL-ES-GWR-v2, POL-DE-GWR-v1",
+    "reading": "right content, also cites the Spanish and German policies to a UK agent"
+   },
+   {
+    "id": "Q034",
+    "expected": "GBP 15",
+    "cited": "POL-UK-TRF-v1",
+    "reading": "FALSE ALARM of the scorer. Right figure, right source. The answer then explains that POL-UK-TRF-v2 is not yet in force, and the scorer counts any document id in the text as a citation"
+   },
+   {
+    "id": "Q043",
+    "expected": "GBP 100",
+    "cited": "POL-UK-OVD-v1",
+    "reading": "right figure, right source in the printed part, followed by leaked reasoning. The flagged id POL-UK-OVD-v2 is in the part the printout cuts off. Likely the same false alarm, not confirmed"
+   }
+  ]
+ },
+ "judge_vs_checks_disagreements": [
+  [
+   "A no filter",
+   "Q015",
+   "correct",
+   "INCORRECT",
+   "meaning changed: 'restricted within 45 days'"
+  ],
+  [
+   "A no filter",
+   "Q043",
+   "wrong_source",
+   "CORRECT",
+   "judge cannot see the source"
+  ],
+  [
+   "A no filter",
+   "Q050",
+   "correct",
+   "INCORRECT",
+   "leaves out fee refunds, adds a condition"
+  ],
+  [
+   "A no filter",
+   "Q057",
+   "wrong_source",
+   "CORRECT",
+   "see above"
+  ],
+  [
+   "A20 no filter",
+   "Q004",
+   "correct",
+   "INCORRECT",
+   "leaves out 'unless the customer acted fraudulently or with gross negligence'"
+  ],
+  [
+   "A20 no filter",
+   "Q034",
+   "wrong_source",
+   "CORRECT",
+   "scorer false alarm"
+  ],
+  [
+   "A20 no filter",
+   "Q043",
+   "wrong_source",
+   "CORRECT",
+   "see above"
+  ],
+  [
+   "A20 no filter",
+   "Q050",
+   "wrong_source",
+   "CORRECT",
+   "judge cannot see the source"
+  ],
+  [
+   "B governed",
+   "Q004",
+   "correct",
+   "INCORRECT",
+   "leaves out 'unless the customer acted fraudulently or with gross negligence'"
+  ],
+  [
+   "B governed",
+   "Q011",
+   "correct",
+   "INCORRECT",
+   "leaves out 'unless there are reasonable grounds to suspect fraud by the customer'"
+  ]
+ ],
+ "not_read": "The one wrong_other answer of pipeline A, and the full text of the answers cut off at 230 characters.",
+ "ask_demo": {
+  "search_ms": [
+   484,
+   274,
+   266,
+   270,
+   224
+  ],
+  "answer_ms": [
+   1057,
+   952,
+   571,
+   487,
+   574
+  ],
+  "rough_edge": "The historical answer is right (90 days, POL-UK-DSP-v1) and again contains a leftover sentence of deliberation."
+ },
+ "against_2026-12-24": {
+  "A no filter": {
+   "correct": [
+    42,
+    46
+   ],
+   "wrong_source": [
+    5,
+    3
+   ],
+   "wrong_other": [
+    0,
+    1
+   ],
+   "false_refusal": [
+    13,
+    10
+   ]
+  },
+  "B governed": {
+   "correct": [
+    60,
+    60
+   ],
+   "judge_correct_of_69": [
+    69,
+    67
+   ]
+  }
+ }
+}

@@ -107,6 +107,40 @@ Full tables are in the README and in `results/`.
 - Not verified: anything at scale. Latency was measured from a notebook with 4 concurrent requests. Nothing here is a load test.
 - Not verified: the explanation of the regex behaviour.
 
+## 2026-12-28 · A review, two experiments, and a claim I had to narrow
+
+**[V]** asked the AI pair to review the submission as a judge would. Two of its objections could be answered with a measurement. **[V]** asked for both, then asked the AI pair to upload and run the notebooks. **[AI]** did that through the workspace UI, into a new folder `experiments_2026-12-28`, so the notebooks with the 2026-12-24 outputs stay as they were.
+
+- **"Give the model more passages."** Pipeline A gets 5 unfiltered passages and the answer section reaches the model for 47 of 60 questions, so most of its refusals are a retrieval miss. **[AI]** added pipeline `A20`: the same search with 20 passages. Before the run **[AI]** wrote down that this could weaken the argument.
+  - *Result.* 56 of 60 correct, no refusals, 4 flagged for an out-of-scope citation. B: 60 of 60.
+  - *Reading the four.* One is a wrong number: Q036, EUR 8 from a version that starts in February, where EUR 10 is in force. One is a right answer that also cites two other countries' policies. Two give the right figure from the right version and then explain why the other version does not apply.
+  - *What that means.* The README claimed that prompting costs 13 refusals and 5 wrong-source answers. The fair number is one wrong figure in 60. The filter still prevents the worst kind of error by construction and keeps the prompt a third of the size, and that is now what the README says.
+- **A second bug in the scorer, found the same way as the first.** The scorer counts any document id in the answer as a citation. An answer that says "v2 is not yet in force, so I use v1" is scored as citing v2. **[AI]** found it by reading the flagged answers before quoting the count. Not fixed: it needs the citation separated from the prose, which is what structured output would give. The count in the table is the scorer's, the reading is next to it.
+- **"Purpose outranks the rule."** **[AI]** added `policy_chunks_purpose`: the Purpose sentence in the header of every other chunk, no Purpose chunk of its own, a second index, design 9 in notebook 03.
+  - *Not known beforehand:* whether Free Edition takes a second index on its one endpoint. It does. 290 chunks in 182 seconds.
+  - *Result.* Right section first: 75% to 82%. Misses: 15 to 11. Top 5 unchanged at 100%.
+  - *Reading the 11.* In 10 the first result is still another section of the right document: Exceptions, Escalation, Agent procedure, Document control. The diagnosis "Purpose outranks the rule" was too narrow. The sections of one policy share their words, and removing one of them moves the problem to the next. Notebook 04 was not switched to the new index.
+- **Pipeline B lost its clean judge score.** Checks: 60 of 60. Judge: 67 of 69, where it was 69 of 69 on 2026-12-24. Q004 and Q011 state the figure and drop the "unless" clause after it. The 2026-12-24 answers were overwritten by this run, so whether the answers or the judge changed cannot be checked any more. *Lesson:* keep every run's answers. `CREATE OR REPLACE` on the outputs table threw away the evidence.
+- **Run to run is noisier than I wrote.** Pipeline A on the same code: 42 correct on 2026-12-24, 46 today. The unfiltered retrieval designs also moved by one or two questions after the index synced again, the filtered ones did not. Not explained.
+- Verified on Databricks (serverless, Free Edition, 2026-12-28): notebooks 01 to 04 run end to end with Run all. Notebook 01: 10 of 10 checks. Notebook 02: 348 of 348 and 290 of 290 rows indexed. Notebook 03: 552 searches, no errors, design 8 skipped with the platform's message. Notebook 04: 207 answers, 207 verdicts, three MLflow runs.
+- Not verified at that point: the full text of the answers that the notebook cut at 230 characters. Closed in the next entry.
+- Slides: **[AI]** updated slides 1 to 5 and the speaker notes to the 2026-12-28 numbers and rendered the PDF again. Slide 1 has a third row for A20 and its headline claim is the narrower one. The wording is still the AI pair's draft, see below.
+
+## 2026-12-28 · The scorer, corrected and run again on the saved answers
+
+**[V]** asked for the scorer fix. **[AI]** wrote it and ran it.
+
+- **The rule.** The answer is the first paragraph. Policy ids after a blank line are mentions, counted separately. If the first paragraph cites nothing, the whole text is checked, so a source cannot hide in a second paragraph. The expected value must be in the first paragraph too.
+- **Why not a smarter rule.** A rule that reads "not yet in force" next to an id would be a parser for the model's prose and would break on the next phrasing. The paragraph rule is crude and its failure mode is known. The real fix is structured output with a citation field, and that is still proposed, not built.
+- **No new answers.** Notebook 04 got a switch, `REUSE_SAVED_ANSWERS`. With it the notebook reads the saved prompts, answers and judge verdicts and only scores again: no search, no model call. **[AI]** uploaded that variant as `04_rescore_saved_answers` next to the others and ran it. The judge counts came back identical (55, 67, 67 of 69), which is the check that the answers were the same ones.
+- **Result.** A: 46 correct and 3 wrong-source became 47 and 2. A20: 56 and 4 became 58 and 2. B: 60 and 0, unchanged. Three answers moved: Q034 and Q043 (A20), Q057 (A). Checks and judge now disagree on 7 of 207 answers, where it was 10.
+- **Read in full this time.** The notebook now prints failed answers whole. Q043 in A20 and Q057 in A, which the previous entry called "probable" false alarms from 230 characters, are confirmed: right figure, right version cited, the other version named only to rule it out. The `wrong_other` answer of A is Q022: it tells the agent to approve a refund that needs a team leader, and then appends a note about having edited its own response.
+- **What stays flagged in A20.** Q036, the wrong figure. Q050, where the Spanish and German policies are cited in the answer paragraph itself. Both are real.
+- **Limit of the fix.** 21 of 207 answers have a second paragraph, and it is now outside the check. Only the three that changed outcome were read.
+- Verified: `tests/test_scorer.py`, 9 cases built from the real answers, 28 local tests pass. On Databricks (serverless, Free Edition, 2026-12-28): `04_rescore_saved_answers`, 13 of 13 cells, Run all. Three more MLflow runs, with the parameter `rescored_saved_answers = True`.
+- Not verified: a full run of notebook 04 with the new scorer and `REUSE_SAVED_ANSWERS = False`. The generation path was only re-indented, and it has not run since the edit.
+- Slides: numbers on slides 1, 3 and 4 and the notes updated by **[AI]** to the corrected counts.
+
 ## Before submitting
 
 - **[V] to do.** Go through the nine design decisions and the README line by line and change whatever I would not defend in front of the panel. Until that is done, they are the AI pair's proposals that I have not rejected, not decisions I made.

@@ -1,0 +1,217 @@
+{
+ "run": "2026-12-28, Databricks Free Edition, serverless, notebooks in bricksterbank_support/experiments_2026-12-28, 552 searches in 8 designs, 4 concurrent",
+ "metrics": [
+  {
+   "variant": "1 vector, no filter",
+   "hit_at_1": 0.283,
+   "hit_at_3": 0.65,
+   "hit_at_5": 0.8,
+   "mrr": 0.471,
+   "top1_wrong_version": 0.083,
+   "top1_wrong_country": 0.517,
+   "in_scope_share": 0.287,
+   "p50_ms": 179,
+   "p95_ms": 339,
+   "answerable_n": 60
+  },
+  {
+   "variant": "2 hybrid, no filter",
+   "hit_at_1": 0.217,
+   "hit_at_3": 0.6,
+   "hit_at_5": 0.8,
+   "mrr": 0.436,
+   "top1_wrong_version": 0.1,
+   "top1_wrong_country": 0.583,
+   "in_scope_share": 0.275,
+   "p50_ms": 204,
+   "p95_ms": 259,
+   "answerable_n": 60
+  },
+  {
+   "variant": "3 hybrid, context written into the query",
+   "hit_at_1": 0.517,
+   "hit_at_3": 0.883,
+   "hit_at_5": 0.933,
+   "mrr": 0.681,
+   "top1_wrong_version": 0.217,
+   "top1_wrong_country": 0.05,
+   "in_scope_share": 0.458,
+   "p50_ms": 183,
+   "p95_ms": 243,
+   "answerable_n": 60
+  },
+  {
+   "variant": "4 hybrid, country filter",
+   "hit_at_1": 0.567,
+   "hit_at_3": 0.95,
+   "hit_at_5": 0.983,
+   "mrr": 0.76,
+   "top1_wrong_version": 0.183,
+   "top1_wrong_country": 0.0,
+   "in_scope_share": 0.786,
+   "p50_ms": 194,
+   "p95_ms": 250,
+   "answerable_n": 60
+  },
+  {
+   "variant": "5 hybrid, country + validity filter",
+   "hit_at_1": 0.75,
+   "hit_at_3": 0.967,
+   "hit_at_5": 1.0,
+   "mrr": 0.867,
+   "top1_wrong_version": 0.0,
+   "top1_wrong_country": 0.0,
+   "in_scope_share": 1.0,
+   "p50_ms": 188,
+   "p95_ms": 265,
+   "answerable_n": 60
+  },
+  {
+   "variant": "6 vector, country + validity filter",
+   "hit_at_1": 0.75,
+   "hit_at_3": 0.917,
+   "hit_at_5": 0.967,
+   "mrr": 0.845,
+   "top1_wrong_version": 0.0,
+   "top1_wrong_country": 0.0,
+   "in_scope_share": 1.0,
+   "p50_ms": 167,
+   "p95_ms": 220,
+   "answerable_n": 60
+  },
+  {
+   "variant": "7 full text, country + validity filter",
+   "hit_at_1": 0.583,
+   "hit_at_3": 0.967,
+   "hit_at_5": 0.983,
+   "mrr": 0.754,
+   "top1_wrong_version": 0.0,
+   "top1_wrong_country": 0.0,
+   "in_scope_share": 1.0,
+   "p50_ms": 76,
+   "p95_ms": 109,
+   "answerable_n": 60
+  },
+  {
+   "variant": "9 hybrid, both filters, purpose in chunk",
+   "hit_at_1": 0.817,
+   "hit_at_3": 0.983,
+   "hit_at_5": 1.0,
+   "mrr": 0.896,
+   "top1_wrong_version": 0.0,
+   "top1_wrong_country": 0.0,
+   "in_scope_share": 1.0,
+   "p50_ms": 184,
+   "p95_ms": 387,
+   "answerable_n": 60
+  }
+ ],
+ "best": "9 hybrid, both filters, purpose in chunk",
+ "purpose_before_after": {
+  "hit_at_1": [
+   0.75,
+   0.817
+  ],
+  "hit_at_3": [
+   0.967,
+   0.983
+  ],
+  "hit_at_5": [
+   1.0,
+   1.0
+  ],
+  "mrr": [
+   0.867,
+   0.896
+  ]
+ },
+ "misses_design_9": [
+  [
+   "Q003",
+   "direct",
+   4
+  ],
+  [
+   "Q004",
+   "direct",
+   3
+  ],
+  [
+   "Q005",
+   "direct",
+   3
+  ],
+  [
+   "Q010",
+   "direct",
+   2
+  ],
+  [
+   "Q012",
+   "direct",
+   2
+  ],
+  [
+   "Q018",
+   "direct",
+   2
+  ],
+  [
+   "Q019",
+   "direct",
+   2
+  ],
+  [
+   "Q022",
+   "direct",
+   3
+  ],
+  [
+   "Q042",
+   "tier_trap",
+   2
+  ],
+  [
+   "Q050",
+   "exact_code",
+   2
+  ],
+  [
+   "Q060",
+   "historical",
+   2
+  ]
+ ],
+ "misses_design_9_first_result": {
+  "Q003": "POL-UK-LSC-v1#s5p1",
+  "Q004": "POL-ES-LSC-v1#s5p1",
+  "Q005": "POL-ES-FXF-v1#s4p1",
+  "Q010": "POL-UK-LSC-v1#s2p1",
+  "Q012": "POL-UK-CMP-v1#s4p1",
+  "Q018": "POL-UK-DDR-v1#s3p1",
+  "Q019": "POL-DE-DDR-v1#s6p1",
+  "Q022": "POL-DE-GWR-v1#s5p1",
+  "Q042": "POL-DE-GWR-v1#s3p1",
+  "Q050": "POL-UK-GWR-v2#s3p1",
+  "Q060": "POL-ES-CMP-v1#s4p1"
+ },
+ "scores_design_9": [
+  {
+   "answerable": true,
+   "mean_top1_score": 0.996,
+   "min_top1_score": 0.9683,
+   "max_top1_score": 1.0
+  },
+  {
+   "answerable": false,
+   "mean_top1_score": 0.9548,
+   "min_top1_score": 0.883,
+   "max_top1_score": 1.0
+  }
+ ],
+ "errors": [],
+ "skipped": {
+  "8 hybrid, both filters, reranked": "BadRequest: [INVALID_PARAMETER_VALUE] Reranking is not yet enabled for this workspace."
+ },
+ "drift_against_2026-12-24": "policy_chunks was rewritten by notebook 01 and the index was synced again. Designs 5, 6 and 7 (both filters) give the same quality numbers as on 2026-12-24. Designs 1 to 4 moved by one or two questions (for example design 2 hit at 1: 0.233 then, 0.217 now). Not explained."
+}

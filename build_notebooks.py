@@ -42,7 +42,7 @@ NB01_INTRO = """
 | Generate | A synthetic policy library with the same problems as a real SharePoint library | Markdown files in a Unity Catalog volume |
 | Bronze | Files are read as they are | `bronze_policy_files` |
 | Silver | Metadata is parsed, and the validity interval of every version is derived | `silver_policy_docs` |
-| Chunks | Section-aware chunks that carry country and validity | `policy_chunks` (source of the search index) |
+| Chunks | Section-aware chunks that carry country and validity | `policy_chunks` (source of the search index), `policy_chunks_purpose` (a chunking experiment) |
 | Evaluate | Questions with ground truth that is correct by construction | `eval_questions` |
 
 **Why synthetic, and why these traps.** The assistant will be judged on the cases where naive retrieval gives a confident wrong answer, so the library is built to contain them:
@@ -214,6 +214,34 @@ print("chunks:", spark.table(f"{FQ}.policy_chunks").count())
 display(spark.table(f"{FQ}.policy_chunks").where("doc_id = 'POL-UK-DSP-v2'").select("chunk_id", "country", "valid_from", "valid_to", "text").orderBy("chunk_id"))
 '''
 
+NB01_PURPOSE_MD = """
+### A second chunk table: the Purpose sentence folded into every chunk
+
+Notebook 03 found one weakness in the chosen design: for 15 of 60 questions the answer section is not ranked first, and in 14 of them the section ranked above it is another section of the right document, most often "1. Purpose". The Purpose section repeats the topic words and holds no rule.
+
+The candidate fix is a chunking change, so it gets its own table and its own index and is measured against the original: the Purpose sentence becomes a line in the header of every other chunk, and the Purpose section is no longer a chunk of its own. No text is lost. `chunk_id` is unchanged, so the same evaluation set scores both.
+"""
+
+NB01_PURPOSE = r'''
+spark.sql(f"""
+CREATE OR REPLACE TABLE {FQ}.policy_chunks_purpose AS
+WITH purpose AS (
+  SELECT doc_id, substring(text, instr(text, '\n\n') + 2) AS purpose
+  FROM {FQ}.policy_chunks WHERE section_no = 1
+)
+SELECT c.* EXCEPT (text),
+       concat(substring(c.text, 1, instr(c.text, '\n\n') - 1), '\nPurpose: ', p.purpose,
+              substring(c.text, instr(c.text, '\n\n'))) AS text
+FROM {FQ}.policy_chunks c JOIN purpose p USING (doc_id)
+WHERE c.section_no <> 1
+""")
+spark.sql(f"ALTER TABLE {FQ}.policy_chunks_purpose SET TBLPROPERTIES (delta.enableRowTracking = true)")
+spark.sql(f"COMMENT ON TABLE {FQ}.policy_chunks_purpose IS 'Chunking experiment: the Purpose sentence of each policy is folded into the header of every other chunk, and the Purpose section is not a chunk of its own. Same chunk_id as policy_chunks.'")
+
+print("chunks:", spark.table(f"{FQ}.policy_chunks_purpose").count())
+print(spark.table(f"{FQ}.policy_chunks_purpose").where("chunk_id = 'POL-UK-DSP-v2#s2p1'").first()["text"][:420])
+'''
+
 NB01_EVAL_MD = """
 ### Evaluation set: ground truth that is correct by construction
 
@@ -246,6 +274,7 @@ The pipeline derived the validity intervals with a window function. The generato
 NB01_CHECKS = '''
 docs_t = spark.table(f"{FQ}.silver_policy_docs")
 chunks_t = spark.table(f"{FQ}.policy_chunks")
+purpose_t = spark.table(f"{FQ}.policy_chunks_purpose")
 eval_t = spark.table(f"{FQ}.eval_questions")
 
 as_of_date = f"DATE'{AS_OF}'"
@@ -260,6 +289,9 @@ bad_front_matter = docs_t.where(
     "OR version IS NULL OR effective_from IS NULL OR length(title) > 80"
 ).count()
 missing_expected_chunks = (eval_t.where("answerable").join(chunks_t, eval_t.expected_chunk_id == chunks_t.chunk_id, "left_anti").count())
+n_purpose = purpose_t.count()
+missing_in_purpose = (eval_t.where("answerable").join(purpose_t, eval_t.expected_chunk_id == purpose_t.chunk_id, "left_anti").count())
+purpose_not_folded = purpose_t.where("instr(text, 'Purpose: ') = 0").count()
 overlaps = spark.sql(f"""
     SELECT count(*) AS n FROM {FQ}.silver_policy_docs a JOIN {FQ}.silver_policy_docs b
       ON a.policy_id = b.policy_id AND a.version < b.version AND a.effective_to > b.effective_from
@@ -274,6 +306,8 @@ checks = [
     ("validity intervals of a policy never overlap", overlaps == 0, f"{overlaps} overlaps"),
     ("derived version in force matches the generator", in_force == expected_in_force, f"{len(in_force)} policies in force on {AS_OF}"),
     ("every answerable question points at an existing chunk", missing_expected_chunks == 0, f"{missing_expected_chunks} missing"),
+    ("purpose table: five chunks per document, each with the Purpose line", n_purpose == n_docs * 5 and purpose_not_folded == 0, f"{n_purpose} chunks, {purpose_not_folded} without the line"),
+    ("purpose table: every answerable question still has its chunk", missing_in_purpose == 0, f"{missing_in_purpose} missing"),
 ]
 display(spark.createDataFrame(checks, "check string, passed boolean, detail string"))
 
@@ -309,6 +343,8 @@ def build_01():
         ("md", NB01_CHUNKS_MD),
         ("code", "Chunking function and answer checks", deferred["Chunking and answer checks"]),
         ("code", "Chunks: one row per section", NB01_CHUNKS),
+        ("md", NB01_PURPOSE_MD),
+        ("code", "Chunks with the Purpose sentence in the header", NB01_PURPOSE),
         ("md", "## 4. Evaluation set\n" + NB01_EVAL_MD),
         ("code", "Evaluation questions as data", deferred["Evaluation set"]),
         ("code", "Write the evaluation set", NB01_EVAL),
@@ -390,54 +426,79 @@ print(json.dumps({k: v for k, v in info.items() if k in ("name", "endpoint_type"
 """
 
 NB02_INDEX = """
-def get_index_or_none():
+def ensure_index(index_name, source_table, expected_rows):
+    # Create the Delta Sync index if it is missing, otherwise trigger a sync. Then wait until every row is indexed.
     try:
-        ix = client.get_index(endpoint_name=ENDPOINT_NAME, index_name=INDEX_NAME)
+        ix = client.get_index(endpoint_name=ENDPOINT_NAME, index_name=index_name)
         ix.describe()
-        return ix
+        created_now = False
     except Exception as ex:
         print("index not found yet:", type(ex).__name__, str(ex)[:160])
-        return None
+        client.create_delta_sync_index(
+            endpoint_name=ENDPOINT_NAME,
+            index_name=index_name,
+            primary_key="chunk_id",
+            source_table_name=source_table,
+            pipeline_type="TRIGGERED",
+            embedding_source_column="text",
+            embedding_model_endpoint_name=EMBEDDING_MODEL,
+            columns_to_sync=INDEX_COLUMNS,
+        )
+        print("requested index:", index_name)
+        ix = client.get_index(endpoint_name=ENDPOINT_NAME, index_name=index_name)
+        created_now = True
 
-index = get_index_or_none()
-created_now = index is None
-if created_now:
-    client.create_delta_sync_index(
-        endpoint_name=ENDPOINT_NAME,
-        index_name=INDEX_NAME,
-        primary_key="chunk_id",
-        source_table_name=SOURCE_TABLE,
-        pipeline_type="TRIGGERED",
-        embedding_source_column="text",
-        embedding_model_endpoint_name=EMBEDDING_MODEL,
-        columns_to_sync=INDEX_COLUMNS,
-    )
-    print("requested index:", INDEX_NAME)
-    index = client.get_index(endpoint_name=ENDPOINT_NAME, index_name=INDEX_NAME)
+    def index_status():
+        d = ix.describe()
+        s = d.get("status") or {}
+        return bool(s.get("ready")), s.get("detailed_state"), s.get("indexed_row_count"), s.get("message"), d
 
-def index_status():
-    d = index.describe()
-    s = d.get("status") or {}
-    return bool(s.get("ready")), s.get("detailed_state"), s.get("indexed_row_count"), s.get("message"), d
-
-ready, state, rows, message, description = index_status()
-if not created_now and ready:
-    index.sync()          # the index exists: pick up whatever changed in the Delta table
-    print("triggered a sync of the existing index")
-    time.sleep(20)
-
-started = time.time()
-deadline = time.time() + 30 * 60
-while True:
     ready, state, rows, message, description = index_status()
-    print(f"{int(time.time() - started):>5}s  ready={ready}  state={state}  indexed_rows={rows}")
-    if ready and rows == source_rows:
-        break
-    if time.time() > deadline:
-        raise RuntimeError(f"index is not ready: {json.dumps(description, default=str)[:1200]}")
-    time.sleep(30)
+    if not created_now and ready:
+        ix.sync()          # the index exists: pick up whatever changed in the Delta table
+        print("triggered a sync of the existing index")
+        time.sleep(20)
 
-print(json.dumps({k: v for k, v in description.items() if k in ("name", "endpoint_name", "primary_key", "index_type", "status")}, default=str)[:900])
+    started = time.time()
+    deadline = time.time() + 30 * 60
+    while True:
+        ready, state, rows, message, description = index_status()
+        print(f"{int(time.time() - started):>5}s  ready={ready}  state={state}  indexed_rows={rows}")
+        if ready and rows == expected_rows:
+            break
+        if time.time() > deadline:
+            raise RuntimeError(f"index is not ready: {json.dumps(description, default=str)[:1200]}")
+        time.sleep(30)
+
+    print(json.dumps({k: v for k, v in description.items() if k in ("name", "endpoint_name", "primary_key", "index_type", "status")}, default=str)[:900])
+    return ix, rows, state
+
+index, rows, state = ensure_index(INDEX_NAME, SOURCE_TABLE, source_rows)
+"""
+
+NB02_PURPOSE_MD = """
+## 3. A second index for the chunking experiment
+
+Same endpoint, same embedding model, same columns. The only difference is the source table: `policy_chunks_purpose`, where the Purpose sentence sits in the header of every chunk. Notebook 03 measures it as design 9 against the chosen design.
+
+Free Edition allows one search endpoint. Whether it accepts a second index on that endpoint is something to find out, not to assume, so this cell does not stop the notebook if the platform says no. It records the message, and notebook 03 then skips design 9 with the reason.
+"""
+
+NB02_PURPOSE = """
+PURPOSE_TABLE = f"{FQ}.policy_chunks_purpose"
+PURPOSE_INDEX_NAME = f"{FQ}.policy_chunks_purpose_index"
+
+try:
+    purpose_rows = spark.table(PURPOSE_TABLE).count()
+    print("source table:", PURPOSE_TABLE, "rows:", purpose_rows)
+    _, purpose_indexed, purpose_state = ensure_index(PURPOSE_INDEX_NAME, PURPOSE_TABLE, purpose_rows)
+    purpose_result = {"source_rows": purpose_rows, "indexed_rows": purpose_indexed, "index_state": purpose_state}
+except Exception as ex:
+    purpose_result = {"error": f"{type(ex).__name__}: {str(ex)[:600]}"}
+    print("The second index was not built on this workspace:", purpose_result["error"])
+    print("Notebook 03 skips design 9 and prints the reason.")
+
+print("RESULT_JSON:" + json.dumps({"purpose_index": purpose_result}))
 """
 
 NB02_SMOKE_MD = """
@@ -506,6 +567,8 @@ def build_02():
         ("code", "Create the index, or sync it", NB02_INDEX),
         ("md", NB02_SMOKE_MD),
         ("code", "One question, with and without the agent's context", NB02_SMOKE),
+        ("md", NB02_PURPOSE_MD),
+        ("code", "Create the second index, or record why not", NB02_PURPOSE),
     ])
 
 
@@ -521,7 +584,7 @@ def build_03():
         ("md", P.NB03_INTRO),
         ("magic", "Install the search SDK", PIP_SEARCH),
         ("code", "Connect to the index and define the search function", P.SEARCH_SETUP),
-        ("code", "Evaluation questions and the eight designs", P.NB03_LOAD),
+        ("code", "Evaluation questions and the nine designs", P.NB03_LOAD),
         ("md", P.NB03_RUN_MD),
         ("code", "Run all searches and keep every result", P.NB03_RUN),
         ("md", P.NB03_METRICS_MD),

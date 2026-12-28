@@ -1,0 +1,13 @@
+{
+ "run": "2026-12-28, Databricks Free Edition, serverless, notebooks in bricksterbank_support/experiments_2026-12-28",
+ "source_rows": 348,
+ "indexed_rows": 348,
+ "purpose_index": {
+  "source_rows": 290,
+  "indexed_rows": 290,
+  "index_state": "ONLINE_TRIGGERED_UPDATE",
+  "build_seconds": 182,
+  "note": "Free Edition accepted a second index on the one endpoint."
+ },
+ "notebook_01_checks": "10 of 10 pass, including the two new ones for policy_chunks_purpose"
+}
