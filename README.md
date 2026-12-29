@@ -2,6 +2,8 @@
 
 SSA take-home, business problem 3 of 3 (AI-powered customer support). Built on Databricks Free Edition, Python and SQL only.
 
+**Watch first (77 seconds):** [video/WATCHME.mp4](video/WATCHME.mp4). A short walkthrough of the problem, the design and the result of the 2026-12-28 run. It is not part of the assignment's deliverables. The narration is a synthetic voice and the visuals were generated locally: no real bank data, screens or people.
+
 ## The one thing this prototype is about
 
 A bank does not have 3,000 policy documents. It has a few hundred policies, each in several versions, for several countries. Almost every one of them contains a sentence that looks like the answer to the agent's question: last year's fee, Germany's deadline, the limit that starts in February.
