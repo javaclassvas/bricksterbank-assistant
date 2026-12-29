@@ -32,12 +32,14 @@ Tables, all in `workspace.bricksterbank_support`: `bronze_policy_files`, `silver
 
 ## Results
 
-Two sets of runs on Free Edition serverless, over 69 questions: 60 that the library can answer and 9 that it cannot.
+Three sets of runs on Free Edition serverless, over 69 questions: 60 that the library can answer and 9 that it cannot.
 
 - **2026-12-24**: the first full runs. Seven retrieval designs, pipelines A and B. Raw outputs in `results/*.json`.
 - **2026-12-28**: a rerun after a review, with two experiments added: pipeline `A20` (no filter, 20 passages) and design 9 (the Purpose sentence folded into every chunk, on a second index). Raw outputs in `results/*_2026-12-28.json`.
 
-The tables below are the 2026-12-28 run. Where the two days differ, both numbers are given.
+- **2026-12-29**: the same notebooks run again from start to finish while rehearsing. Answers were generated again. Raw outputs in `results/*_2026-12-29.json`, and this is the run in `export/`.
+
+The tables and the slides are the 2026-12-28 run. Where the days differ, the numbers are given, and the 2026-12-29 rerun has its own paragraph under the answers table.
 
 The answer outcomes are scored with the corrected scorer (see "The scorer" below), on the answers saved by that run: `results/04_answers_2026-12-28_rescored.json`. No answer was generated again for it.
 
@@ -61,7 +63,7 @@ The answer outcomes are scored with the corrected scorer (see "The scorer" below
 - **The numbers without a validity filter are not stable.** Notebook 01 rewrote `policy_chunks` and the index synced again. The three designs with both filters gave the same numbers as on 2026-12-24. The designs without the validity filter moved by one or two questions (no filter: 23% then, 22% now. Context in the query: 55% then, 52% now). I have not explained this.
 - **The weakness, and what the fix did.** With design 5, 15 of 60 questions do not have the answer section first, and in 14 of them the first result is another section of the right document, most often "1. Purpose". Design 9 removes the Purpose section as a chunk of its own and puts its sentence in the header of the others. Result: 11 misses instead of 15, right section first 75% to 82%, top 3 97% to 98%, top 5 unchanged at 100%.
   - This is a smaller gain than I expected, and part of it is by construction: the chunk that used to win is no longer in the index. In 10 of the 11 remaining misses the first result is still another section of the right document: Exceptions, Escalation, Agent procedure or Document control. So Purpose was one case of a wider problem: the sections of one policy share their vocabulary. Reranking is still the untested candidate.
-  - Notebook 04 still answers from the original index. I did not switch it on the strength of four questions.
+  - **Notebook 03 and notebook 04 disagree, and I left it that way.** The selection rule in notebook 03 was written before the run: best hit@1, then hit@3. On 2026-12-28 that rule picks design 9, and the notebook prints design 9 as selected. Notebook 04 still answers from design 5 and the original index. I did not switch on the strength of four questions, part of which is by construction, and the 60 of 60 answer result was measured on design 5. Rerunning the answers on design 9 is the next step, not something I am claiming.
 - **A relevance score cannot decide when to refuse.** The top score for questions the library cannot answer (0.88 to 1.00) overlaps with the top score for questions it can (0.97 to 1.00).
 - Median search time was about 0.2 seconds, measured from the notebook with 4 concurrent requests. That is not a load test.
 
@@ -80,6 +82,20 @@ The answer outcomes are scored with the corrected scorer (see "The scorer" below
 | Average prompt, characters | 3,109 | 8,303 | 2,763 |
 
 All three pipelines get the same instruction: use only passages that apply to this agent's country and date, otherwise reply `NOT_COVERED`.
+
+**The same notebooks, run again on 2026-12-29.** New answers, same code, corrected scorer:
+
+| Outcome, of 60 | A | A20 | B |
+|---|---|---|---|
+| Correct and citing the right policy | 44 (was 47) | 58 (was 58) | 60 (was 60) |
+| Cites a version or country that does not apply | 4 (was 2) | 1 (was 2) | 0 |
+| Refused although the library has the answer | 12 (was 10) | 1 (was 0) | 0 |
+| LLM judge says correct, of 69 | 52 (was 55) | 68 (was 67) | 69 (was 67) |
+
+- B is 60 of 60 in all three runs. A moves by a few answers every time (42, 47, 44), so no single number for A should be quoted without its date.
+- **Q036 came back.** A20's one wrong-source answer in this run is the same question with the same wrong figure: EUR 8, citing the version that starts on 2027-02-01. Two independent generations, the same error. Q050, the other flagged answer of 2026-12-28, was clean this time, and A20 refused one question (Q060) that it had answered before.
+- Retrieval: the three designs with both filters gave the same numbers again (design 5: 75%, design 9: 82%). The designs without the validity filter moved by one or two questions again.
+- The first export of `04_rescore_saved_answers` on this day was wrong and I replaced it: I had started it while notebook 04 was still writing, so it scored the new answers against the old judge verdicts. Run alone, it gives the numbers above. The saved-answers tables have no run id, which is what made that possible.
 
 **What A20 did to my argument.** On 2026-12-24 I compared A with B and wrote that prompting costs 13 refusals and 5 answers from the wrong source. That comparison was unfair to A: with 5 unfiltered passages the answer section reached the model for only 47 of 60 questions, so most refusals were a retrieval miss. With 20 passages the refusals are gone and 58 of 60 answers are correct. More context does most of what the filter does. I had claimed more than that.
 
@@ -119,9 +135,12 @@ So the count for A20 is 1 wrong number in 60, and the case for the filter is nar
 
 ## How to run
 
-1. Import the five notebooks from `notebooks/` into a Free Edition workspace.
-2. Run them in order with **Run all** on serverless. Notebook 02 builds the search endpoint and both indexes. The first build took 19 minutes, most of it endpoint provisioning. The second index took 3.
-3. In notebook 04, the last cell is the one to play with.
+1. Import the notebooks from `notebooks/` into a Free Edition workspace.
+2. Run 00 to 04 in order with **Run all** on serverless, and use Run all, not single cells: the imports sit in the cell that first needs them. Notebook 02 builds the search endpoint and both indexes. The first build took 19 minutes, most of it endpoint provisioning. The second index took 3.
+3. In notebook 04, the last cell is the one to play with: `ask(question, country)`.
+4. `04_rescore_saved_answers` is notebook 04 with `REUSE_SAVED_ANSWERS = True`. It makes no search and no model call: it reads the answers and judge verdicts that notebook 04 saved and scores them again. The answer figures in this README come from it, because the scorer was corrected after the answers were generated.
+
+`export/` holds the notebooks as they ran in my workspace, with cell outputs, so the results can be read without running anything.
 
 A full run of notebooks 03 and 04 makes about 770 searches and 414 model calls.
 
@@ -149,5 +168,9 @@ The slide deck is in `slides/` as PowerPoint and PDF. Its figures are the ones i
 **Why not a managed agent?** On a paid workspace the first thing I would try is the managed route, because it removes most of this code. I built the steps by hand for two reasons: the managed option was not available here, and the question I wanted to answer, whether the version and country rule has to live in retrieval, is easier to show when the retrieval call is visible. The evaluation set does not depend on how the assistant is built, so it is also the way to compare the two.
 
 ## How this was built
+
+Built with an AI pair, Claude Code. I set the direction, accepted or rejected what it proposed, and answer for the result.
+
+**Time.** About five hours of my own time, over several sessions between 22 and 29 December. That is my time at the keyboard: the assistant's working time and the waiting (a 19 minute index build, two full evaluation runs) come on top of it. The review and the two experiments of 28 December were added after the first complete version of 24 December.
 
 `JOURNAL.md` is the build log, in order, including a wrong diagnosis, two bugs in my own scorer (one made the good pipeline look worse than it was, one made the unfiltered pipeline look worse than it was), and a judge score I had to throw away.

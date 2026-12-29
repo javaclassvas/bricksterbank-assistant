@@ -1,0 +1,134 @@
+{
+ "run": "2026-12-29, Databricks Free Edition, serverless, folder bricksterbank_support/experiments_2026-12-28, Run all. Rerun of the same notebooks while rehearsing; answers were generated again.",
+ "reused_saved_answers": true,
+ "summary": {
+  "A no filter": {
+   "correct": 44,
+   "wrong_source": 4,
+   "wrong_other": 0,
+   "false_refusal": 12,
+   "correct_refusal": 9,
+   "invented_answer": 0,
+   "answerable": 60,
+   "unanswerable": 9,
+   "expected_in_context": 47,
+   "with_citation": 51,
+   "label_exact": 40,
+   "extra_text": 7,
+   "mentions_out_of_scope_only": 0
+  },
+  "A20 no filter": {
+   "correct": 58,
+   "wrong_source": 1,
+   "wrong_other": 0,
+   "false_refusal": 1,
+   "correct_refusal": 9,
+   "invented_answer": 0,
+   "answerable": 60,
+   "unanswerable": 9,
+   "expected_in_context": 59,
+   "with_citation": 60,
+   "label_exact": 53,
+   "extra_text": 5,
+   "mentions_out_of_scope_only": 1
+  },
+  "B governed": {
+   "correct": 60,
+   "wrong_source": 0,
+   "wrong_other": 0,
+   "false_refusal": 0,
+   "correct_refusal": 9,
+   "invented_answer": 0,
+   "answerable": 60,
+   "unanswerable": 9,
+   "expected_in_context": 60,
+   "with_citation": 60,
+   "label_exact": 55,
+   "extra_text": 7,
+   "mentions_out_of_scope_only": 0
+  }
+ },
+ "judge": {
+  "A no filter": {
+   "answers": 69,
+   "judged": 69,
+   "judge_correct": 52,
+   "checks_correct": 53,
+   "agree": 64
+  },
+  "A20 no filter": {
+   "answers": 69,
+   "judged": 69,
+   "judge_correct": 68,
+   "checks_correct": 67,
+   "agree": 68
+  },
+  "B governed": {
+   "answers": 69,
+   "judged": 69,
+   "judge_correct": 69,
+   "checks_correct": 69,
+   "agree": 69
+  }
+ },
+ "mlflow": {
+  "A no filter": {
+   "deterministic_check/mean": 0.768,
+   "no_out_of_scope_citation/mean": 0.913,
+   "judge_correct/mean": 0.754
+  },
+  "A20 no filter": {
+   "deterministic_check/mean": 0.971,
+   "judge_correct/mean": 0.986,
+   "no_out_of_scope_citation/mean": 0.986
+  },
+  "B governed": {
+   "deterministic_check/mean": 1.0,
+   "no_out_of_scope_citation/mean": 1.0,
+   "judge_correct/mean": 1.0
+  }
+ },
+ "judge_not_judged": 0,
+ "judge_unjudged_in_batch": 0,
+ "disagreements": [
+  [
+   "A no filter",
+   "Q013",
+   "correct",
+   "INCORRECT"
+  ],
+  [
+   "A no filter",
+   "Q043",
+   "wrong_source",
+   "CORRECT"
+  ],
+  [
+   "A no filter",
+   "Q015",
+   "correct",
+   "INCORRECT"
+  ],
+  [
+   "A20 no filter",
+   "Q060",
+   "false_refusal",
+   "CORRECT"
+  ],
+  [
+   "A no filter",
+   "Q057",
+   "wrong_source",
+   "CORRECT"
+  ],
+  [
+   "A no filter",
+   "Q050",
+   "correct",
+   "INCORRECT"
+  ]
+ ],
+ "failed_generations": 0,
+ "failed_in_batch": 0,
+ "b_not_correct": []
+}

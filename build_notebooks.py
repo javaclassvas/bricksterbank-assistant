@@ -632,3 +632,12 @@ if __name__ == "__main__":
         open(path, "w", encoding="utf-8").write(text)
         compile("\n".join(l for l in text.split("\n") if not l.startswith("# MAGIC")), name, "exec")  # syntax check
         print("built", name, len(text.split("\n")), "lines,", text.count("# COMMAND ----------") + 1, "cells")
+    # Notebook 04 again with one switch flipped: it scores the answers the last full run saved,
+    # with no search and no model call. The figures in the README come from this one.
+    text = build_04()
+    flag = "REUSE_SAVED_ANSWERS = False"
+    assert text.count(flag) == 1
+    text = text.replace(flag, "REUSE_SAVED_ANSWERS = True")
+    name = "04_rescore_saved_answers.py"
+    open(os.path.join(HERE, "notebooks", name), "w", encoding="utf-8").write(text)
+    print("built", name, "(notebook 04 with REUSE_SAVED_ANSWERS = True)")
